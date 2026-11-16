@@ -14,7 +14,8 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: python -m pip install -r requirements.txt -r requirements-browser.txt
-      - run: git lfs pull --include="data/processed/*.npy,data/processed/hirise/*.npy,data/processed/regional/*.npy,data/processed/regional/*.geojson,data/processed/**/*.npz,data/processed/mola128_global/*.img,data/processed/atlas/geology_query.json.gz" --exclude=""
+      - name: Hydrate runtime data and scientific test sources
+        run: git lfs pull --include="data/processed/*.npy,data/processed/hirise/*.npy,data/processed/regional/*.npy,data/processed/regional/*.geojson,data/processed/regional/*.tif,data/processed/**/*.npz,data/processed/mola128_global/*.img,data/processed/atlas/geology_query.json.gz,data/raw/dem/M20_JezeroCrater_CTXDEM_20m.tif,data/raw/globe/*.jpg" --exclude=""
       - run: python scripts/prepare_runtime_data.py
       - run: npm ci && npm run build
         working-directory: frontend

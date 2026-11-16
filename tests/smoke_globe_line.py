@@ -2,7 +2,7 @@
 import argparse
 import json
 from pathlib import Path
-import subprocess
+from browser_bundle import bundle_fixture
 from playwright.sync_api import sync_playwright
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -11,9 +11,7 @@ OUT=ROOT/"artifacts/zoom"
 
 def run(url):
     OUT.mkdir(parents=True,exist_ok=True)
-    subprocess.run(["node","frontend/node_modules/esbuild/bin/esbuild","tests/globe_line_fixture.ts",
-                    "--bundle","--format=iife","--outfile=artifacts/zoom/globe-line-fixture.js"],
-                   cwd=ROOT,check=True,capture_output=True)
+    bundle_fixture("tests/globe_line_fixture.ts","artifacts/zoom/globe-line-fixture.js")
     errors=[]
     with sync_playwright() as p:
         browser=p.chromium.launch()

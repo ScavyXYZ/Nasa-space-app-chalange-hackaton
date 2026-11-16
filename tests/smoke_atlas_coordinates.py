@@ -4,7 +4,7 @@ import asyncio
 import io
 import json
 import math
-import subprocess
+from browser_bundle import bundle_fixture
 from urllib.parse import urlsplit
 from pathlib import Path
 from PIL import Image,ImageDraw
@@ -21,10 +21,7 @@ def color(z,y,x):
 
 async def run(url,real=False):
     OUT.mkdir(parents=True,exist_ok=True)
-    subprocess.run(["node","frontend/node_modules/esbuild/bin/esbuild","tests/atlas_fixture.ts",
-                    "--bundle","--format=iife",'--define:import.meta.env={"VITE_API_BASE_URL":""}',
-                    "--outfile=artifacts/zoom/atlas-fixture.js"],
-                   cwd=ROOT,check=True,capture_output=True)
+    bundle_fixture("tests/atlas_fixture.ts","artifacts/zoom/atlas-fixture.js")
     errors=[]
     attempts={}
     failures=[]

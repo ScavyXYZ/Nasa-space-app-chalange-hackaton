@@ -5,7 +5,7 @@ import io
 import json
 import math
 from pathlib import Path
-import subprocess
+from browser_bundle import bundle_fixture
 from urllib.parse import urlsplit
 
 from PIL import Image, ImageDraw
@@ -33,10 +33,7 @@ def expected(sample, level):
 
 async def run(url):
     OUT.mkdir(parents=True, exist_ok=True)
-    subprocess.run(["node", "frontend/node_modules/esbuild/bin/esbuild", "tests/atlas_fixture.ts",
-                    "--bundle", "--format=iife", '--define:import.meta.env={"VITE_API_BASE_URL":""}',
-                    "--outfile=artifacts/zoom/partial-coordinate-fixture.js"],
-                   cwd=ROOT, check=True, capture_output=True)
+    bundle_fixture("tests/atlas_fixture.ts", "artifacts/zoom/partial-coordinate-fixture.js")
     errors, delivered, reports = [], set(), []
     release_native, release_preview = asyncio.Event(), asyncio.Event()
     partial = False

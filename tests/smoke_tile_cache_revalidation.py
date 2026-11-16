@@ -5,7 +5,7 @@ import io
 import json
 from pathlib import Path
 import re
-import subprocess
+from browser_bundle import bundle_fixture
 from threading import Thread
 from urllib.parse import urlsplit
 
@@ -21,10 +21,7 @@ OUT = ROOT / "artifacts/zoom"
 
 async def run():
     OUT.mkdir(parents=True, exist_ok=True)
-    subprocess.run(["node", "frontend/node_modules/esbuild/bin/esbuild", "tests/atlas_fixture.ts",
-                    "--bundle", "--format=iife", '--define:import.meta.env={"VITE_API_BASE_URL":""}',
-                    "--outfile=artifacts/zoom/cache-fixture.js"],
-                   cwd=ROOT, check=True, capture_output=True)
+    bundle_fixture("tests/atlas_fixture.ts", "artifacts/zoom/cache-fixture.js")
     script = (OUT / "cache-fixture.js").read_bytes()
     version = re.search(rb"validated-\d+", script).group().decode()
     target = f"/api/atlas/tiles/ctx-global/8/93/117?v={version}"

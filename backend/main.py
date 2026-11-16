@@ -592,7 +592,9 @@ def create_app(root=ROOT):
     def atlas_tile(layer: Literal["hrsc","mola","themis-day","themis-night","viking-hd","ctx-global","ctx-jezero","hirise-jezero"],
                    z: int, y: int, x: int,fallback: bool=False):
         content,media,level=display_tile(layer,z,y,x,fallback)
-        return Response(content,media_type=media,headers={"Cache-Control":"public, max-age=86400",
+        # Stored images must pass today's validation, not bypass it for a day
+        # in a browser/proxy cache. Validated originals stay cached server-side.
+        return Response(content,media_type=media,headers={"Cache-Control":"public, no-cache",
                         "X-Imagery-Source-LOD":str(level),"X-Imagery-Requested-LOD":str(z)})
 
     @lru_cache(maxsize=512)

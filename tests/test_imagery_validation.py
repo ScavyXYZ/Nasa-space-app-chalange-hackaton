@@ -62,6 +62,7 @@ class TileValidationTests(unittest.TestCase):
                         result=client.get("/api/atlas/tiles/mola/0/0/0")
                         self.assertEqual(result.status_code,200)
                         self.assertTrue(valid_tile(result.content,256))
+                        self.assertEqual(result.headers["cache-control"],"public, no-cache")
                         client.get("/api/atlas/tiles/mola/0/0/0")
                         self.assertEqual(upstream.call_count,1)
             self.assertEqual(target.read_bytes(),png())
@@ -87,8 +88,44 @@ class TileValidationTests(unittest.TestCase):
                     response=client.get("/api/atlas/tiles/mola/1/1/2?fallback=true")
                     self.assertEqual(response.status_code,200)
                     self.assertEqual(response.headers["X-Imagery-Source-LOD"],"0")
+                    self.assertEqual(response.headers["cache-control"],"public, no-cache")
                     image=Image.open(io.BytesIO(response.content))
                     self.assertEqual(image.getpixel((128,128))[:3],(0,0,200))
+
+    def test_cached_repeated_ctx_image_is_rejected_and_its_own_parent_cropped(self):
+        base=Path(os.environ.get("LOCALAPPDATA",tempfile.gettempdir()))/"Temp/opencode"
+        base.mkdir(parents=True,exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=base) as directory:
+            root=Path(directory);folder=root/"data/processed/atlas";folder.mkdir(parents=True)
+            template="https://astro.arcgis.com/arcgis/rest/services/OnMars/CTX/MapServer/tile/{TileMatrix}/{TileRow}/{TileCol}"
+            (folder/"tiles.json").write_text(json.dumps([{
+                "id":"ctx-global","matrices":["0","1"],"template":template,
+                "format":"image/png","style":"default","matrix_set":"default","native_tile_size":512}]))
+            bad=Image.new("RGB",(512,512),(240,0,240))
+            native=io.BytesIO();bad.save(native,format="PNG")
+            fingerprint=hashlib.sha256(bad.tobytes()).hexdigest()
+            parent=Image.new("RGB",(512,512),"red")
+            parent.paste((30,100,170),(256,256,512,512))
+            ancestor=io.BytesIO();parent.save(ancestor,format="PNG")
+            url=template.replace("{TileMatrix}","1").replace("{TileRow}","1").replace("{TileCol}","3")
+            cache=root/"Temp/opencode/mars-explorer-tiles";cache.mkdir(parents=True)
+            target=cache/(hashlib.sha256(url.encode()).hexdigest()+".tile")
+            target.write_bytes(native.getvalue())
+            def upstream(url,timeout):
+                response=io.BytesIO(native.getvalue() if "/tile/1/" in url else ancestor.getvalue())
+                response.headers={"content-type":"image/png"};response.geturl=lambda:url
+                return response
+            with patch.dict(os.environ,{"LOCALAPPDATA":str(root)}), \
+                 patch("algorithms.imagery_validation.BAD_CTX_PIXEL_HASHES",{fingerprint}), \
+                 patch("backend.main.urlopen",side_effect=upstream):
+                with TestClient(create_app(root)) as client:
+                    result=client.get("/api/atlas/tiles/ctx-global/1/1/3?fallback=true")
+                    self.assertEqual(result.status_code,200)
+                    self.assertEqual(result.headers["X-Imagery-Source-LOD"],"0")
+                    self.assertEqual(result.headers["cache-control"],"public, no-cache")
+                    image=Image.open(io.BytesIO(result.content))
+                    self.assertEqual(image.getpixel((128,128))[:3],(30,100,170))
+                    self.assertFalse(target.exists(),"Rejected original must not stay in the disk cache")
 
 
 if __name__=="__main__":

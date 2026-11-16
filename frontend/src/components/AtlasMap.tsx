@@ -8,6 +8,7 @@ import type { FeatureCollection } from 'geojson'
 import { strategicRoute } from './routeAssessment'
 import { craterRing } from './hazardGeometry'
 import { routeAnchors,splitLongitudeLine } from './routeAnchors'
+import { imageryTilePath } from './imageryTiles'
 
 type Props={catalog:AtlasCatalog|null;layer:string;geology:boolean;start:Position|null;end:Position|null;stops:Position[];route:GlobalRoute|null;focus:Position|null;onPick:(p:Position)=>void;onLocal:()=>void}
 export default function AtlasMap(props:Props){
@@ -76,7 +77,7 @@ export default function AtlasMap(props:Props){
       :[chosen]
     configs.forEach((config,i)=>{
       if(!config)return
-      const tiles=L.tileLayer(assetUrl(`/api/atlas/tiles/${config.id}/{z}/{y}/{x}?v=validated-3&fallback=true`),{
+      const tiles=L.tileLayer(assetUrl(imageryTilePath(`${config.id}/{z}/{y}/{x}`,true)),{
         maxNativeZoom:config.max_useful_zoom??config.matrices.length-1,maxZoom:18,tileSize:256,noWrap:true,
         bounds:config.bounds?[[config.bounds[1],config.bounds[0]],[config.bounds[3],config.bounds[2]]]:[[-90,-180],[90,180]],
         zIndex:i===0?2:3+i,keepBuffer:3,updateWhenIdle:false,updateInterval:100,

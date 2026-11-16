@@ -3,8 +3,12 @@ import { assetUrl } from '../api'
 import { detailGrid, longitudeNear, globeOpticalSource, tileSpacing } from './imageryLod'
 import type { AtlasCatalog } from '../types'
 import { planetView } from './planetView'
+import { imageryTilePath } from './imageryTiles'
 
 type DetailState={catalog:AtlasCatalog|null|undefined;topography:boolean;remoteDetail?:boolean;localMaxLevel?:number}
+class TileUnavailable extends Error{
+  constructor(readonly retryable:boolean){super('Tile unavailable')}
+}
 export type DetailStatus={source:string;sourceId:string;displayedSource:string;zoom:number;ready:number;total:number;fallback:number;preview:boolean;spacing:number;limited:boolean;offline:boolean}
 
 /** One bounded composed texture projected into the connected planet's UVs.
@@ -98,9 +102,12 @@ export function globeImagery(material:THREE.MeshStandardMaterial,camera:THREE.Pe
     const request=(async()=>{
       const path=cacheKey.startsWith('viking-local/')
         ?'/api/globe/imagery/'+cacheKey.slice('viking-local/'.length)
-        :'/api/atlas/tiles/'+cacheKey+'?v=validated-3'
-      const response=await fetch(assetUrl(path),{signal:controller.signal})
-      if(!response.ok)throw Error('Tile unavailable')
+        :imageryTilePath(cacheKey)
+      // A previously accepted wrong upstream image may still be HTTP-fresh.
+      // Revalidate remote entries; the bounded ImageBitmap/server caches remain.
+      const response=await fetch(assetUrl(path),{signal:controller.signal,
+        cache:cacheKey.startsWith('viking-local/')?'default':'no-cache'})
+      if(!response.ok)throw new TileUnavailable(response.status===429||response.status===503||response.status===504)
       const image=await createImageBitmap(await response.blob())
       if(disposed){image.close();throw Error('Viewer disposed')}
       images.set(cacheKey,image)
@@ -267,7 +274,7 @@ export function globeImagery(material:THREE.MeshStandardMaterial,camera:THREE.Pe
           for(let attempt=0;attempt<2;attempt++){
             try{image=await loadImage(cacheKey,id);break}
             catch(error){
-              if(attempt||id!==generation||disposed)throw error
+              if(attempt||id!==generation||disposed||(error instanceof TileUnavailable&&!error.retryable))throw error
               await new Promise(resolve=>window.setTimeout(resolve,250))
             }
           }

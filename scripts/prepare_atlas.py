@@ -5,17 +5,21 @@ import json
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
-import numpy as np
-import pyogrio
-from pyogrio.raw import read
-from PIL import Image, ImageDraw
-from shapely import make_valid, to_wkb, from_wkb
-from shapely.geometry import mapping
-
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def write_legend(path, legend):
+    # Its SHA-256 is verified at build time. Never hash Windows-only CRLF bytes
+    # that Git will normalize on a Linux checkout.
+    path.write_text(json.dumps(legend, indent=2), encoding="utf-8", newline="\n")
+
+
 def main():
+    from pyogrio.raw import read
+    from PIL import Image, ImageDraw
+    from shapely import make_valid, to_wkb, from_wkb
+    from shapely.geometry import mapping
+
     raw = ROOT/"data/raw/atlas"
     out = ROOT/"data/processed/atlas"
     out.mkdir(parents=True, exist_ok=True)
@@ -55,7 +59,7 @@ def main():
     (out/"geology_display.geojson").write_text(json.dumps(collection, separators=(",", ":")), encoding="utf-8")
     with gzip.open(out/"geology_query.json.gz", "wt", encoding="utf-8") as stream:
         json.dump({"wkb": wkbs, "properties": properties}, stream, separators=(",", ":"))
-    (out/"geology_legend.json").write_text(json.dumps(legend, indent=2), encoding="utf-8")
+    write_legend(out/"geology_legend.json", legend)
     services = json.loads((raw/"verified_tile_services.json").read_text())
     ns = {"w": "http://www.opengis.net/wmts/1.0", "o": "http://www.opengis.net/ows/1.1"}
     catalog = []

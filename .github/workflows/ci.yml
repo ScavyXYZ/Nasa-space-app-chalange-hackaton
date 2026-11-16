@@ -43,6 +43,8 @@ jobs:
           python tests/smoke_route_viewport.py --url http://127.0.0.1:8001
           python tests/smoke_globe_line.py --url http://127.0.0.1:8001
           python tests/smoke_atlas_coordinates.py --url http://127.0.0.1:8001
+          python tests/smoke_partial_atlas_coordinates.py --url http://127.0.0.1:8001
+          python tests/smoke_tile_cache_revalidation.py
           python tests/smoke_preview_latency.py --url http://127.0.0.1:8001
           python tests/smoke_tile_retention.py --url http://127.0.0.1:8001
       - uses: actions/upload-artifact@v4

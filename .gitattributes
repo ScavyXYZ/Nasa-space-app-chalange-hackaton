@@ -12,6 +12,8 @@ data/raw/atlas/geology/*.shp filter=lfs diff=lfs merge=lfs -text
 data/processed/mola128_global/*.img filter=lfs diff=lfs merge=lfs -text
 data/**/*.npz filter=lfs diff=lfs merge=lfs -text
 data/processed/atlas/geology_query.json.gz filter=lfs diff=lfs merge=lfs -text
+# This generated JSON has a byte-level SHA-256 in the runtime atlas manifest.
+data/processed/atlas/geology_legend.json text eol=lf
 data/raw/mola128/*.bin filter=lfs diff=lfs merge=lfs -text
 # Preserve PDS label line endings and generated browser-fixture output.
 data/processed/mola128_global/*.lbl -text -whitespace

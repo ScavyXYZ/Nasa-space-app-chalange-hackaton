@@ -80,7 +80,7 @@ export function globeImagery(material:THREE.MeshStandardMaterial,camera:THREE.Pe
     transitionFrame=requestAnimationFrame(step)
   }
   type Grid=NonNullable<ReturnType<typeof detailGrid>>
-  let active:{grid:Grid;source:string;zoom:number;topography:boolean}|null=null
+  let active:{key:string;grid:Grid;source:string;zoom:number;topography:boolean}|null=null
   // A camera move cancels composition, not useful downloads shared by views.
   const abort=new AbortController()
   const images=new Map<string,ImageBitmap>()
@@ -139,7 +139,9 @@ export function globeImagery(material:THREE.MeshStandardMaterial,camera:THREE.Pe
     // Keep a stable atlas while the viewport remains inside its prefetched rim.
     // Rebuilding on every tile-boundary crossing caused partial atlases to
     // repeatedly replace each other, discarding their only remaining fallback.
-    if(active&&active.source===source.id&&active.zoom===zoom&&active.topography===state.topography){
+    // A displayed atlas may differ from the one currently loading. Returning
+    // to its bounds must supersede the pending view before it can publish.
+    if(active&&active.key===key&&active.source===source.id&&active.zoom===zoom&&active.topography===state.topography){
       const west=longitudeNear(active.grid.west+active.grid.longitudeSpan/2,region.lon)-active.grid.longitudeSpan/2
       const inset=180/2**zoom*.25
       if(region.west>=west+inset&&region.east<=west+active.grid.longitudeSpan-inset
@@ -214,7 +216,7 @@ export function globeImagery(material:THREE.MeshStandardMaterial,camera:THREE.Pe
         uniforms.previousBounds.value.copy(uniforms.detailBounds.value)
         uniforms.previousEnabled.value=previous?1:0
         current=texture;published=true
-        active={grid,source:source.id,zoom,topography:state.topography}
+        active={key:nextKey,grid,source:source.id,zoom,topography:state.topography}
         uniforms.detailMap.value=texture
         uniforms.detailBounds.value.set(((grid.west+180)/360%1+1)%1,(grid.south+90)/180,grid.longitudeSpan/360,grid.latitudeSpan/180)
         uniforms.detailEnabled.value=1

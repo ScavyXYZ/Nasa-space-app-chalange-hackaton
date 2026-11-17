@@ -13,7 +13,8 @@ def main():
     jobs=[(c,z,y,x) for c in catalog for z in range(3) for y in range(2**z) for x in range(2**(z+1))]
     def fetch(job):
         c,z,y,x=job
-        path=ROOT/f"data/processed/atlas/tiles/{c['id']}/{z}/{y}/{x}.tile"
+        namespace=c.get("cache_namespace",c["id"])
+        path=ROOT/f"data/processed/atlas/tiles/{namespace}/{z}/{y}/{x}.tile"
         if path.exists():
             return True
         url=c["template"].format(Style=c["style"],TileMatrixSet=c["matrix_set"],

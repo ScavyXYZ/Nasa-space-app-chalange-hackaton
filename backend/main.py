@@ -557,10 +557,13 @@ def create_app(root=ROOT):
                           "TileMatrix":config["matrices"][z],"TileRow":y,"TileCol":x}.items():
             url = url.replace("{"+key+"}",str(value))
         approved=("https://trek.nasa.gov/tiles/Mars/",
-                  "https://astro.arcgis.com/arcgis/rest/services/OnMars/CTX/MapServer/tile/")
+                  "https://astro.arcgis.com/arcgis/rest/services/OnMars/CTX/MapServer/tile/",
+                  "https://astro.arcgis.com/arcgis/rest/services/OnMars/CTX1/MapServer/tile/")
         if not url.startswith(approved):
             raise TerrainError("invalid_source", "Unapproved tile source", 503)
-        local = root/f"data/processed/atlas/tiles/{layer}/{z}/{y}/{x}.tile"
+        # A layer ID can survive a source upgrade; its old imagery must not.
+        namespace=config.get("cache_namespace",layer)
+        local = root/f"data/processed/atlas/tiles/{namespace}/{z}/{y}/{x}.tile"
         size=config.get("native_tile_size",256)
         if local.is_file():
             content=local.read_bytes()

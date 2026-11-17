@@ -127,6 +127,37 @@ class TileValidationTests(unittest.TestCase):
                     self.assertEqual(image.getpixel((128,128))[:3],(30,100,170))
                     self.assertFalse(target.exists(),"Rejected original must not stay in the disk cache")
 
+    def test_source_upgrade_never_reuses_beta_workspace_or_disk_tiles(self):
+        base=Path(os.environ.get("LOCALAPPDATA",tempfile.gettempdir()))/"Temp/opencode"
+        base.mkdir(parents=True,exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=base) as directory:
+            root=Path(directory);folder=root/"data/processed/atlas";folder.mkdir(parents=True)
+            template="https://astro.arcgis.com/arcgis/rest/services/OnMars/CTX1/MapServer/tile/{TileMatrix}/{TileRow}/{TileCol}"
+            (folder/"tiles.json").write_text(json.dumps([{
+                "id":"ctx-global","matrices":["0"],"template":template,"cache_namespace":"ctx-global-v01",
+                "format":"image/png","style":"default","matrix_set":"default"}]))
+            old=io.BytesIO();Image.new("RGB",(256,256),"red").save(old,format="PNG")
+            stale=folder/"tiles/ctx-global/0/0/0.tile"
+            stale.parent.mkdir(parents=True);stale.write_bytes(old.getvalue())
+            old_url=template.replace("CTX1/","CTX/").format(TileMatrix=0,TileRow=0,TileCol=0)
+            cache=root/"Temp/opencode/mars-explorer-tiles";cache.mkdir(parents=True)
+            (cache/(hashlib.sha256(old_url.encode()).hexdigest()+".tile")).write_bytes(old.getvalue())
+            # A valid V01 workspace entry remains usable offline.
+            current=folder/"tiles/ctx-global-v01/0/0/1.tile"
+            current.parent.mkdir(parents=True);current.write_bytes(png())
+            def upstream(url,timeout):
+                self.assertEqual(url,template.format(TileMatrix=0,TileRow=0,TileCol=0))
+                response=io.BytesIO(png())
+                response.headers={"content-type":"image/png"};response.geturl=lambda:url
+                return response
+            with patch.dict(os.environ,{"LOCALAPPDATA":str(root)}),patch("backend.main.urlopen",side_effect=upstream) as fetch:
+                with TestClient(create_app(root)) as client:
+                    for x in (0,1,0):
+                        result=client.get(f"/api/atlas/tiles/ctx-global/0/0/{x}")
+                        self.assertEqual(result.status_code,200)
+                        self.assertEqual(result.content,png())
+                    self.assertEqual(fetch.call_count,1)
+
 
 if __name__=="__main__":
     unittest.main()

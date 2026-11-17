@@ -47,11 +47,15 @@ def main():
                         "bounds":[*lower,*upper],"nominal_m_per_pixel":resolution,"appearance":color,
                         "note":"Optical imagery only; not a numeric DEM. Coverage/registration vary; CTX global is uncontrolled."}
         if key=="ctx-global":
-            service_url="https://astro.arcgis.com/arcgis/rest/services/OnMars/CTX/MapServer?f=pjson"
+            # V01 is the source used by Murray Lab's official SceneView.
+            # The retired beta01 service returns misplaced/repeated terrain.
+            service_base="https://astro.arcgis.com/arcgis/rest/services/OnMars/CTX1/MapServer"
+            service_url=service_base+"?f=pjson"
             response=requests.get(service_url,timeout=(15,60));response.raise_for_status()
             service=response.json()
             info=service["tileInfo"]
-            if info["origin"]!={"x":-180,"y":90} or info["cols"]!=512:
+            if (info["origin"]!={"x":-180,"y":90} or info["cols"]!=512 or info["rows"]!=512
+                or any(abs(lod["resolution"]*512-180/2**lod["level"])>1e-6 for lod in info["lods"])):
                 raise ValueError("Unexpected CTX tile geometry")
             (raw/"ctx_global_service.json").write_text(json.dumps(service,indent=2),encoding="utf-8")
             entry["matrices"]=[str(lod["level"]) for lod in info["lods"]]
@@ -59,7 +63,10 @@ def main():
             entry["max_useful_zoom"]=13
             entry["service_metadata"]=service_url
             entry["credit"]="NASA/JPL/MSSS/Caltech Murray Lab/Esri"
-            entry["note"]+=" Native service has 512px tiles; very high levels oversample the ~5m imagery."
+            entry.update(title="MRO CTX, Global Mosaic V01 (Caltech)",endpoint=service_base,
+                         template=service_base+"/tile/{TileMatrix}/{TileRow}/{TileCol}",
+                         source="https://murray-lab.caltech.edu/CTX/",cache_namespace="ctx-global-v01")
+            entry["note"]="Murray Lab V01 optical mosaic; not a numeric DEM. Semi-controlled image registration; absolute offsets may remain. Native service has 512px tiles; very high levels oversample the ~5m imagery."
         catalog.append(entry)
         print(key,len(matrices),lower,upper)
     (folder/"tiles.json").write_text(json.dumps(catalog,indent=2),encoding="utf-8")

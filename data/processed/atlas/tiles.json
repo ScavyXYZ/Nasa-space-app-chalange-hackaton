@@ -119,9 +119,10 @@
   },
   {
     "id": "ctx-global",
-    "title": "MRO CTX, Mosaic Global Uncontrolled (Caltech)",
-    "endpoint": "https://trek.nasa.gov/tiles/Mars/EQ/CTX_beta01_uncontrolled_5m_Caltech",
-    "template": "https://astro.arcgis.com/arcgis/rest/services/OnMars/CTX/MapServer/tile/{TileMatrix}/{TileRow}/{TileCol}",
+    "title": "MRO CTX, Global Mosaic V01 (Caltech)",
+    "endpoint": "https://astro.arcgis.com/arcgis/rest/services/OnMars/CTX1/MapServer",
+    "template": "https://astro.arcgis.com/arcgis/rest/services/OnMars/CTX1/MapServer/tile/{TileMatrix}/{TileRow}/{TileCol}",
+    "cache_namespace": "ctx-global-v01",
     "style": "default",
     "matrix_set": "default028mm",
     "matrices": [
@@ -145,7 +146,7 @@
       "17"
     ],
     "format": "image/png",
-    "source": "https://trek.nasa.gov/tiles/Mars/EQ/CTX_beta01_uncontrolled_5m_Caltech/1.0.0/WMTSCapabilities.xml",
+    "source": "https://murray-lab.caltech.edu/CTX/",
     "bounds": [
       -180.0,
       -90.0,
@@ -154,10 +155,10 @@
     ],
     "nominal_m_per_pixel": 5,
     "appearance": "grayscale",
-    "note": "Optical imagery only; not a numeric DEM. Coverage/registration vary; CTX global is uncontrolled. Native service has 512px tiles; very high levels oversample the ~5m imagery.",
+    "note": "Murray Lab V01 optical mosaic; not a numeric DEM. Semi-controlled image registration; absolute offsets may remain. Native service has 512px tiles; very high levels oversample the ~5m imagery.",
     "native_tile_size": 512,
     "max_useful_zoom": 13,
-    "service_metadata": "https://astro.arcgis.com/arcgis/rest/services/OnMars/CTX/MapServer?f=pjson",
+    "service_metadata": "https://astro.arcgis.com/arcgis/rest/services/OnMars/CTX1/MapServer?f=pjson",
     "credit": "NASA/JPL/MSSS/Caltech Murray Lab/Esri"
   },
   {

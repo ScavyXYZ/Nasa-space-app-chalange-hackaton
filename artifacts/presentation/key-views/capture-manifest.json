@@ -1,0 +1,44 @@
+{
+  "screenshots": [
+    {
+      "file": "hero-globe.png",
+      "title": "Hero globe \u2014 planetary overview",
+      "width": 1920,
+      "height": 1080,
+      "real_application_capture": true,
+      "generative_imagery": false
+    },
+    {
+      "file": "atlas.png",
+      "title": "Planetary 2D atlas with USGS geology",
+      "width": 1920,
+      "height": 1080,
+      "real_application_capture": true,
+      "generative_imagery": false
+    },
+    {
+      "file": "local-jezero.png",
+      "title": "Local Jezero workstation \u2014 CTX regional map",
+      "width": 1920,
+      "height": 1080,
+      "real_application_capture": true,
+      "generative_imagery": false
+    },
+    {
+      "file": "route-profile.png",
+      "title": "Computed route and numerical elevation profile",
+      "width": 1920,
+      "height": 1080,
+      "real_application_capture": true,
+      "generative_imagery": false
+    }
+  ],
+  "dimensions": [
+    1920,
+    1080
+  ],
+  "mocked_api_responses": false,
+  "generative_imagery": false,
+  "page_errors": [],
+  "route_distance_m": 9713.55421277817
+}

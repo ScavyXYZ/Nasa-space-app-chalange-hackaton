@@ -1,0 +1,154 @@
+[
+  {
+    "phase": "warm native atlas",
+    "checked": 157,
+    "bad": 0,
+    "status": {
+      "source": "Unique coordinate test tiles",
+      "sourceId": "ctx-global",
+      "zoom": 8,
+      "total": 48,
+      "spacing": 148.6914555351603,
+      "limited": false,
+      "displayedSource": "ctx-global",
+      "ready": 48,
+      "fallback": 0,
+      "preview": true,
+      "offline": false
+    },
+    "examples": []
+  },
+  {
+    "phase": "partial zoom with cached geographic overlap",
+    "checked": 124,
+    "bad": 0,
+    "status": {
+      "source": "Unique coordinate test tiles",
+      "sourceId": "ctx-global",
+      "zoom": 9,
+      "total": 42,
+      "spacing": 74.34572776758014,
+      "limited": false,
+      "displayedSource": "ctx-global",
+      "ready": 5,
+      "fallback": 0,
+      "preview": false,
+      "offline": false
+    },
+    "examples": []
+  },
+  {
+    "phase": "late overview must not replace native pixels with another location",
+    "checked": 117,
+    "bad": 0,
+    "status": {
+      "source": "Unique coordinate test tiles",
+      "sourceId": "ctx-global",
+      "zoom": 9,
+      "total": 42,
+      "spacing": 74.34572776758014,
+      "limited": false,
+      "displayedSource": "ctx-global",
+      "ready": 6,
+      "fallback": 0,
+      "preview": true,
+      "offline": false
+    },
+    "examples": []
+  },
+  {
+    "phase": "partial pan 0.35",
+    "checked": 124,
+    "bad": 0,
+    "status": {
+      "source": "Unique coordinate test tiles",
+      "sourceId": "ctx-global",
+      "zoom": 9,
+      "total": 42,
+      "spacing": 74.3457277675861,
+      "limited": false,
+      "displayedSource": "ctx-global",
+      "ready": 6,
+      "fallback": 0,
+      "preview": true,
+      "offline": false
+    },
+    "examples": []
+  },
+  {
+    "phase": "partial pan 0.8",
+    "checked": 121,
+    "bad": 0,
+    "status": {
+      "source": "Unique coordinate test tiles",
+      "sourceId": "ctx-global",
+      "zoom": 9,
+      "total": 48,
+      "spacing": 74.3457277675814,
+      "limited": false,
+      "displayedSource": "ctx-global",
+      "ready": 6,
+      "fallback": 0,
+      "preview": true,
+      "offline": false
+    },
+    "examples": []
+  },
+  {
+    "phase": "partial pan 1.2",
+    "checked": 107,
+    "bad": 0,
+    "status": {
+      "source": "Unique coordinate test tiles",
+      "sourceId": "ctx-global",
+      "zoom": 9,
+      "total": 48,
+      "spacing": 74.3457277675814,
+      "limited": false,
+      "displayedSource": "ctx-global",
+      "ready": 6,
+      "fallback": 0,
+      "preview": true,
+      "offline": false
+    },
+    "examples": []
+  },
+  {
+    "phase": "complete native and parent fallback",
+    "checked": 101,
+    "bad": 0,
+    "status": {
+      "source": "Unique coordinate test tiles",
+      "sourceId": "ctx-global",
+      "zoom": 9,
+      "total": 48,
+      "spacing": 74.3457277675814,
+      "limited": false,
+      "displayedSource": "ctx-global",
+      "ready": 42,
+      "fallback": 6,
+      "preview": true,
+      "offline": true
+    },
+    "examples": []
+  },
+  {
+    "phase": "cached zoom out",
+    "checked": 134,
+    "bad": 0,
+    "status": {
+      "source": "Unique coordinate test tiles",
+      "sourceId": "ctx-global",
+      "zoom": 8,
+      "total": 48,
+      "spacing": 148.6914555351603,
+      "limited": false,
+      "displayedSource": "ctx-global",
+      "ready": 48,
+      "fallback": 0,
+      "preview": true,
+      "offline": false
+    },
+    "examples": []
+  }
+]

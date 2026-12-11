@@ -25380,14 +25380,24 @@ void main() {
     return new Vector3(Math.cos(b) * Math.cos(a), Math.sin(b), -Math.cos(b) * Math.sin(a));
   };
   function globeSurface(mesh) {
-    const geometry2 = mesh.geometry, width = geometry2.parameters.widthSegments, height = geometry2.parameters.heightSegments;
     const ray = new Ray(), caster = new Raycaster();
     const a = new Vector3(), b = new Vector3(), c = new Vector3(), d = new Vector3();
     function point(lon, lat) {
+      const geometry2 = mesh.geometry, width = geometry2.parameters.widthSegments, height = geometry2.parameters.heightSegments;
       const normal = direction(lon, lat), target = new Vector3();
       ray.set(new Vector3(), normal);
-      const x = Math.min(width - 1, Math.floor(((lon + 180) % 360 + 360) % 360 / 360 * width));
-      const y = Math.max(0, Math.min(height - 1, Math.floor((90 - lat) / 180 * height)));
+      const axes = geometry2.userData.surface;
+      function interval(values, value, descending = false) {
+        let lo = 0, hi = values.length - 1;
+        while (hi - lo > 1) {
+          const mid = lo + hi >> 1;
+          if (descending ? values[mid] >= value : values[mid] <= value) lo = mid;
+          else hi = mid;
+        }
+        return Math.min(values.length - 2, lo);
+      }
+      const x = axes ? interval(axes.longitudes, ((lon + 180) % 360 + 360) % 360 - 180) : Math.min(width - 1, Math.floor(((lon + 180) % 360 + 360) % 360 / 360 * width));
+      const y = axes ? interval(axes.latitudes, lat, true) : Math.max(0, Math.min(height - 1, Math.floor((90 - lat) / 180 * height)));
       const positions = geometry2.getAttribute("position");
       function cell(row, col) {
         if (row < 0 || row >= height) return false;

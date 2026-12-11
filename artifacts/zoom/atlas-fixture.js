@@ -25419,7 +25419,19 @@ void main() {
     return { lon, lat, west: west - mx, east: east + mx, south: Math.max(-90, south - my), north: Math.min(90, north + my) };
   }
 
+  // frontend/src/components/imageryTiles.ts
+  function imageryTilePath(key, fallback = false) {
+    return `/api/atlas/tiles/${key}?v=validated-4${fallback ? "&fallback=true" : ""}`;
+  }
+
   // frontend/src/components/globeImagery.ts
+  var TileUnavailable = class extends Error {
+    constructor(retryable) {
+      super("Tile unavailable");
+      this.retryable = retryable;
+    }
+    retryable;
+  };
   function globeImagery(material2, camera2, renderer2, getState, render2, status2) {
     const uniforms = {
       detailMap: { value: null },
@@ -25516,9 +25528,12 @@ void main() {
       const timeout = window.setTimeout(() => controller.abort(), 15e3);
       controllers.set(cacheKey, controller);
       const request = (async () => {
-        const path = cacheKey.startsWith("viking-local/") ? "/api/globe/imagery/" + cacheKey.slice("viking-local/".length) : "/api/atlas/tiles/" + cacheKey + "?v=validated-3";
-        const response = await fetch(assetUrl(path), { signal: controller.signal });
-        if (!response.ok) throw Error("Tile unavailable");
+        const path = cacheKey.startsWith("viking-local/") ? "/api/globe/imagery/" + cacheKey.slice("viking-local/".length) : imageryTilePath(cacheKey);
+        const response = await fetch(assetUrl(path), {
+          signal: controller.signal,
+          cache: cacheKey.startsWith("viking-local/") ? "default" : "no-cache"
+        });
+        if (!response.ok) throw new TileUnavailable(response.status === 429 || response.status === 503 || response.status === 504);
         const image = await createImageBitmap(await response.blob());
         if (disposed) {
           image.close();
@@ -25557,7 +25572,7 @@ void main() {
       const wanted = Math.max(0, Math.ceil(Math.log2(renderer2.domElement.width * 360 / (Math.max(1e-6, region.east - region.west) * 512))));
       const local = state.localMaxLevel === void 0 ? null : {
         id: "viking-local",
-        title: "Viking \xB7 \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u0430 \u0441\u0443\u0446\u0456\u043B\u044C\u043D\u0430 \u043C\u043E\u0437\u0430\u0457\u043A\u0430",
+        title: "Viking \xB7 local mosaic",
         matrices: Array.from({ length: (state.localMaxLevel ?? 5) + 1 }, (_, i) => String(i)),
         max_useful_zoom: state.localMaxLevel ?? 5,
         note: "Official colorized browse, not true-color",
@@ -25724,7 +25739,7 @@ void main() {
                 image = await loadImage(cacheKey, id);
                 break;
               } catch (error) {
-                if (attempt || id !== generation || disposed) throw error;
+                if (attempt || id !== generation || disposed || error instanceof TileUnavailable && !error.retryable) throw error;
                 await new Promise((resolve) => window.setTimeout(resolve, 250));
               }
             }

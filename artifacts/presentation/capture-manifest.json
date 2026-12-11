@@ -1,0 +1,82 @@
+{
+  "capture_url": "http://127.0.0.1:8003",
+  "format": "PNG",
+  "dimensions": [
+    1920,
+    1080
+  ],
+  "screenshots": [
+    {
+      "file": "01-planetary-globe.png",
+      "title": "Mars atlas \u2014 planetary overview",
+      "width": 1920,
+      "height": 1080,
+      "real_application_capture": true,
+      "generative_imagery": false
+    },
+    {
+      "file": "02-ctx-gale-detail.png",
+      "title": "Automatic CTX imagery \u2014 Gale crater",
+      "width": 1920,
+      "height": 1080,
+      "real_application_capture": true,
+      "generative_imagery": false
+    },
+    {
+      "file": "03-hirise-jezero-detail.png",
+      "title": "Automatic HiRISE imagery \u2014 Jezero",
+      "width": 1920,
+      "height": 1080,
+      "real_application_capture": true,
+      "generative_imagery": false
+    },
+    {
+      "file": "04-jezero-geology.png",
+      "title": "USGS geology over the Jezero CTX map",
+      "width": 1920,
+      "height": 1080,
+      "real_application_capture": true,
+      "generative_imagery": false
+    },
+    {
+      "file": "05-jezero-route.png",
+      "title": "A computed CTX route between selected endpoints",
+      "width": 1920,
+      "height": 1080,
+      "real_application_capture": true,
+      "generative_imagery": false
+    },
+    {
+      "file": "06-route-elevation-profile.png",
+      "title": "Route metrics and elevation profile",
+      "width": 1920,
+      "height": 1080,
+      "real_application_capture": true,
+      "generative_imagery": false
+    },
+    {
+      "file": "07-strategy-comparison-and-sharing.png",
+      "title": "Strategy comparison, elevation analysis and QR sharing",
+      "width": 1920,
+      "height": 1080,
+      "real_application_capture": true,
+      "generative_imagery": false
+    }
+  ],
+  "mocked_api_responses": false,
+  "page_errors": [],
+  "local_route": {
+    "dataset": "regional",
+    "start": {
+      "lon": 77.38,
+      "lat": 18.3836
+    },
+    "end": {
+      "lon": 77.55,
+      "lat": 18.3836
+    },
+    "slope_weight": 5,
+    "max_slope_deg": 15,
+    "distance_m": 9713.55421277817
+  }
+}

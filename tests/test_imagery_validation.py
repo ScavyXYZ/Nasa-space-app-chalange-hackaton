@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from PIL import Image
 from fastapi.testclient import TestClient
-from algorithms.imagery_validation import valid_tile
+from algorithms.imagery_validation import valid_tile, matches_parent
 from backend.main import create_app
 
 
@@ -20,6 +20,57 @@ def png():
 
 
 class TileValidationTests(unittest.TestCase):
+    def test_unique_misplaced_tile_rejected_and_correct_ancestor_used(self):
+        import numpy as np
+        yy,xx=np.mgrid[:256,:256]
+        pixels=(120+50*np.sin(xx/13)+40*np.cos(yy/17)).astype("uint8")
+        parent=Image.fromarray(pixels)
+        correct=parent.crop((128,128,256,256)).resize((256,256),Image.Resampling.BILINEAR)
+        wrong=parent.crop((0,0,128,128)).resize((256,256),Image.Resampling.BILINEAR)
+        def encode(image):
+            stream=io.BytesIO();image.save(stream,format="PNG");return stream.getvalue()
+        self.assertTrue(matches_parent(encode(correct),encode(parent),3,1))
+        self.assertFalse(matches_parent(encode(wrong),encode(parent),3,1))
+        base=Path(os.environ.get("LOCALAPPDATA",tempfile.gettempdir()))/"Temp/opencode"
+        base.mkdir(parents=True,exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=base) as directory:
+            root=Path(directory);folder=root/"data/processed/atlas";folder.mkdir(parents=True)
+            (folder/"tiles.json").write_text(json.dumps([{
+                "id":"ctx-global","matrices":["0","1"],"verify_registration":True,
+                "template":"https://astro.arcgis.com/arcgis/rest/services/OnMars/CTX1/MapServer/tile/{TileMatrix}/{TileRow}/{TileCol}",
+                "format":"image/png","style":"default","matrix_set":"default"}]))
+            for key,image in [("0/0/1",parent),("1/1/3",wrong)]:
+                path=folder/f"tiles/ctx-global/{key}.tile"
+                path.parent.mkdir(parents=True,exist_ok=True);path.write_bytes(encode(image))
+            with TestClient(create_app(root)) as client:
+                self.assertEqual(client.get("/api/atlas/tiles/ctx-global/1/1/3").status_code,502)
+                response=client.get("/api/atlas/tiles/ctx-global/1/1/3?fallback=true")
+                self.assertEqual(response.status_code,200)
+                self.assertEqual(response.headers["X-Imagery-Source-LOD"],"0")
+                result=Image.open(io.BytesIO(response.content)).convert("L")
+                np.testing.assert_array_equal(np.asarray(result),np.asarray(correct))
+
+    def test_failed_ancestors_checked_once_per_request(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            folder = root / "data/processed/atlas"
+            folder.mkdir(parents=True)
+            (folder / "tiles.json").write_text(json.dumps([{
+                "id": "ctx-global", "matrices": list(map(str, range(13))),
+                "verify_registration": True, "style": "default", "matrix_set": "default",
+                "template": "https://astro.arcgis.com/arcgis/rest/services/OnMars/CTX1/MapServer/tile/{TileMatrix}/{TileRow}/{TileCol}",
+                "format": "image/png"}]))
+            for level in range(13):
+                path = folder / f"tiles/ctx-global/{level}/0/0.tile"
+                path.parent.mkdir(parents=True)
+                path.write_bytes(png())
+            with TestClient(create_app(root)) as client, patch("backend.main.matches_parent", return_value=False) as compare:
+                response = client.get("/api/atlas/tiles/ctx-global/12/0/0?fallback=true")
+                self.assertEqual(response.status_code, 502)
+                self.assertLessEqual(compare.call_count, 12)
+                compare.return_value = True
+                self.assertEqual(client.get("/api/atlas/tiles/ctx-global/12/0/0?fallback=true").status_code, 200)
+
     def test_complete_image_required_not_just_png_header(self):
         content=png()
         self.assertTrue(valid_tile(content,256))
@@ -91,6 +142,12 @@ class TileValidationTests(unittest.TestCase):
                     self.assertEqual(response.headers["cache-control"],"public, no-cache")
                     image=Image.open(io.BytesIO(response.content))
                     self.assertEqual(image.getpixel((128,128))[:3],(0,0,200))
+                    native = folder / "tiles/mola/1/1/2.tile"
+                    native.parent.mkdir(parents=True)
+                    native.write_bytes(png())
+                    retry = client.get("/api/atlas/tiles/mola/1/1/2?fallback=true")
+                    self.assertEqual(retry.headers["X-Imagery-Source-LOD"], "1")
+                    self.assertEqual(retry.content, png())
 
     def test_cached_repeated_ctx_image_is_rejected_and_its_own_parent_cropped(self):
         base=Path(os.environ.get("LOCALAPPDATA",tempfile.gettempdir()))/"Temp/opencode"

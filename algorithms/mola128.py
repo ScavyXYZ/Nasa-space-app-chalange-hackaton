@@ -12,7 +12,7 @@ from time import monotonic
 import numpy as np
 
 from .assessment import traversability_assessment
-from .bidirectional import bidirectional_search
+from .bidirectional import bidirectional_search, weighted_search
 from .global_routing import RADIUS,STEPS,distance
 from .terrain import ROOT,TerrainError
 from .rim_guard import CatalogueRimGuard
@@ -66,6 +66,13 @@ class Mola128Store:
             raise TerrainError("terrain_data_unavailable",
                 "Числова MOLA 463 м для цієї ділянки ще не готова. "
                 "Маршрут через неперевірений рельєф не підставляється.",503) from exc
+
+    def check_coverage(self):
+        """Check the layout of all 32 images without loading raster pixels."""
+        for band in BANDS:
+            for west in range(0, 360, 90):
+                for kind in ("t", "c"):
+                    self._tile(band, west, kind)
 
     def window(self,r0,r1,c0,c1):
         heights=np.full((r1-r0,c1-c0),np.nan,dtype=np.float32)
@@ -169,15 +176,18 @@ class NativeMolaPlanner:
                           "Рух по дну дозволений, але для входу/виїзду потрібна детальніша числова DEM."}
         # The coarse grid guides search only. Guarded rims cannot disappear
         # because their MOLA endpoint heights happen to be identical.
+        # Long routes already use approximate corridors and intermediate targets.
+        long_leg = distance(start, end) >= 1_000_000
+        search = weighted_search if long_leg else bidirectional_search
         avoid_guide=not component and getattr(self.guide,"hazards",None) is not None
         guidance=self.guide.route(start,end,grade,weight,
             time_budget_s=min(40 if avoid_guide else 12,max(.01,deadline-monotonic())),
-            avoid_craters=avoid_guide)
+            avoid_craters=avoid_guide, fast_guide=long_leg)
         # A coarse endpoint can snap into a crater even when the selected point
         # and native cell are outside. Coarse guidance may not veto that point.
         if avoid_guide and guidance["status"]=="blocked_endpoint":
             guidance=self.guide.route(start,end,grade,weight,
-                time_budget_s=min(12,max(.01,deadline-monotonic())),avoid_craters=False)
+                time_budget_s=min(12,max(.01,deadline-monotonic())),avoid_craters=False, fast_guide=long_leg)
         if guidance["status"]!="ok":
             return {**guidance,"message":"Не знайдено коридор у межах бюджету пошуку. Неперевірений відрізок не малюється."}
         geometry=guidance["route"]["geometry"]
@@ -193,12 +203,17 @@ class NativeMolaPlanner:
             key=(min(x[0],y[0]),abs(dr),dc)
             if key not in lengths:lengths[key]=distance(store.coordinate(x),store.coordinate(y))
             return lengths[key]
+        # Adjacent edges share repeated slope, rim and diagonal clearance lookups.
+        # Bound memoization to this leg, independent of other grade limits.
+        values = lru_cache(maxsize=32768)(store.values)
+
+        @lru_cache(maxsize=32768)
         def opened(cell):
             if not store.covered(cell) or self.rims.blocked(cell):return False
-            _,slope,_=store.values(cell)
+            _,slope,_=values(cell)
             return math.isfinite(slope) and slope<=grade
         def cost(x,y):
-            hx,sx,nx=store.values(x);hy,sy,ny=store.values(y)
+            hx,sx,nx=values(x);hy,sy,ny=values(y)
             run=length(x,y);rise=abs(hy-hx)
             transition=math.degrees(math.atan2(rise,run))
             if transition>grade or max(sx,sy)>grade:return None
@@ -233,7 +248,9 @@ class NativeMolaPlanner:
         limited=False;attempted=[];corridors={}
         for source,target in zip(waypoints,waypoints[1:]):
             segment=[]
-            for width in (2,6,16):
+            # A narrow disconnected strip can send A* back across the whole
+            # planet. Start with the widest existing corridor on long legs.
+            for width in ((16,) if long_leg else (2, 6, 16)):
                 if monotonic()>=deadline:limited=True;break
                 if width not in corridors:
                     corridors[width]=self.guide._corridor(
@@ -245,7 +262,7 @@ class NativeMolaPlanner:
                         other=(r+dr,(c+dc)%COLS)
                         if store.covered(other) and allowed[other[0]//ratio,other[1]//ratio] and opened(other):
                             yield other
-                segment,count,limited=bidirectional_search(source,target,neighbours,cost,metric,
+                segment,count,limited=search(source,target,neighbours,cost,metric,
                     deadline=deadline,max_expansions=1_000_000)
                 expanded+=count
                 if width not in attempted:attempted.append(width)
@@ -261,6 +278,8 @@ class NativeMolaPlanner:
         widths=[w*self.guide.step*math.pi/180*RADIUS for w in attempted]
         result=self.result(path,start,end,grade,weight,expanded,began,widths)
         if result["status"]=="ok":
+            if long_leg:
+                result["algorithm"] = "Weighted A* in a native 128 ppd corridor"
             result["route"]["properties"]["native_search_segments"]=max(1,len(waypoints)-1)
         return result
 

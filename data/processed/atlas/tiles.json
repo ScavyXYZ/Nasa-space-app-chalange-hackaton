@@ -123,6 +123,7 @@
     "endpoint": "https://astro.arcgis.com/arcgis/rest/services/OnMars/CTX1/MapServer",
     "template": "https://astro.arcgis.com/arcgis/rest/services/OnMars/CTX1/MapServer/tile/{TileMatrix}/{TileRow}/{TileCol}",
     "cache_namespace": "ctx-global-v01",
+    "verify_registration": true,
     "style": "default",
     "matrix_set": "default028mm",
     "matrices": [

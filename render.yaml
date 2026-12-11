@@ -3,7 +3,7 @@ services:
     name: mars-explorer
     runtime: docker
     dockerfilePath: ./Dockerfile
-    healthCheckPath: /api/health
+    healthCheckPath: /api/ready
     autoDeployTrigger: "off"
     envVars:
       - key: PORT

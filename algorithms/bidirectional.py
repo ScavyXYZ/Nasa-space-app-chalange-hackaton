@@ -64,3 +64,36 @@ def bidirectional_search(start, goal, neighbours, edge_cost, metric, *,
     while path[-1]!=goal:
         path.append(parents[1][path[-1]])
     return path,expanded,False
+
+
+def weighted_search(start, goal, neighbours, edge_cost, metric, *,
+                    deadline=inf, max_expansions=300000):
+    """Approximate weighted A* for long legs. Every edge still pays its full cost."""
+    queue = [(0., 0., start)]
+    best = {start: 0.}
+    parent = {}
+    closed = set()
+    while queue:
+        if len(closed) >= max_expansions or (len(closed) % 128 == 0 and monotonic() >= deadline):
+            return [], len(closed), True
+        _, cost, cell = heappop(queue)
+        if cell in closed or cost != best[cell]:
+            continue
+        if cell == goal:
+            path = [cell]
+            while path[-1] != start:
+                path.append(parent[path[-1]])
+            return path[::-1], len(closed), False
+        closed.add(cell)
+        for other in neighbours(cell):
+            if other in closed:
+                continue
+            step = edge_cost(cell, other)
+            if step is None:
+                continue
+            candidate = cost + step
+            if candidate < best.get(other, inf):
+                best[other] = candidate
+                parent[other] = cell
+                heappush(queue, (candidate + 1.35 * metric(other, goal), candidate, other))
+    return [], len(closed), False

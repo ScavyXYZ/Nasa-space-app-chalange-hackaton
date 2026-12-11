@@ -23,7 +23,7 @@ async def run():
     OUT.mkdir(parents=True, exist_ok=True)
     bundle_fixture("tests/atlas_fixture.ts", "artifacts/zoom/cache-fixture.js")
     script = (OUT / "cache-fixture.js").read_bytes()
-    version = re.search(rb"validated-\d+", script).group().decode()
+    version = re.search(rb"[?]v=([a-zA-Z0-9_-]+)", script).group(1).decode()
     target = f"/api/atlas/tiles/ctx-global/8/93/117?v={version}"
     poisoned, target_requests = True, []
 

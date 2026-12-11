@@ -30,20 +30,30 @@ class Geology:
 
     def along(self, coordinates):
         # Never draw a 358-degree shortcut through polygons across the world.
+        if len(coordinates) == 1:
+            return self.point(*coordinates[0])
         found = set()
+
+        def query(points):
+            if len(points) > 1:
+                found.update(int(i) for i in self.tree.query(LineString(points), predicate="intersects"))
+
+        # Keep every vertex. Batch adjacent edges to amortize polygon queries
+        # without letting one bounding box span a whole hemisphere.
+        points = list(coordinates[:1])
         for a, b in zip(coordinates, coordinates[1:]):
             if abs(a[0]-b[0]) > 180:
                 lon = b[0]+(360 if b[0] < a[0] else -360)
                 edge = 180 if lon > a[0] else -180
-                t = (edge-a[0])/(lon-a[0])
+                t = (edge-a[0])/(lon-a[0]) if lon != a[0] else 0.
                 lat = a[1]+t*(b[1]-a[1])
-                segments = [LineString([a, (edge, lat)]), LineString([(-edge, lat), b])]
-            else:
-                segments = [LineString([a, b])]
-            for line in segments:
-                found.update(int(i) for i in self.tree.query(line, predicate="intersects"))
-        if len(coordinates) == 1:
-            return self.point(*coordinates[0])
+                query(points + [(edge, lat)])
+                points = [(-edge, lat)]
+            points.append(b)
+            if len(points) >= 129:
+                query(points)
+                points = [b]
+        query(points)
         by_unit = {}
         for i in sorted(found):
             by_unit.setdefault(self.properties[i]["unit"], self.properties[i])

@@ -3,6 +3,7 @@ import json
 import os
 import io
 import math
+from collections import OrderedDict
 from functools import lru_cache
 from urllib.request import urlopen
 from urllib.error import URLError
@@ -30,7 +31,7 @@ from algorithms.science import nearby_regions
 from algorithms.mesh import terrain_mesh
 from algorithms.global_routing import GlobalTerrain
 from algorithms.assessment import traversability_assessment
-from algorithms.imagery_validation import valid_tile
+from algorithms.imagery_validation import valid_tile, matches_parent
 from algorithms.fine_mola import FineMolaPatch
 from algorithms.mola128 import Mola128Store,NativeMolaPlanner,terrain_slopes
 from algorithms.rim_guard import CatalogueRimGuard
@@ -209,7 +210,9 @@ def create_app(root=ROOT):
     @app.get("/api/ready")
     def readiness():
         checks={}
-        for name,action in [("mola",global_grid),("geology",geology_index),
+        for name,action in [("ctx", lambda: grid("ctx")), ("mola", global_grid),
+                            ("mola128", lambda: native_mola().check_coverage()),
+                            ("craters", native_rims), ("geology", geology_index),
                             ("atlas",lambda:read_json("data/processed/atlas/tiles.json")),
                             ("missions",lambda:read_json("data/processed/atlas/missions.json"))]:
             try:
@@ -545,8 +548,7 @@ def create_app(root=ROOT):
         qrcode.make(url,box_size=5,border=4).save(stream,format="PNG")
         return Response(stream.getvalue(),media_type="image/png")
 
-    @lru_cache(maxsize=256)
-    def tile_bytes(layer, z, y, x):
+    def raw_tile_bytes(layer, z, y, x):
         catalogs = read_json("data/processed/atlas/tiles.json")
         config = next((c for c in catalogs if c["id"] == layer), None)
         if not config or not 0 <= z < len(config["matrices"]) or not (0 <= y < 2**z and 0 <= x < 2**(z+1)):
@@ -568,11 +570,11 @@ def create_app(root=ROOT):
         if local.is_file():
             content=local.read_bytes()
             if valid_tile(content,size,layer):
-                return content, config["format"]
+                return content, config, None
         cache_key=url
         cached=cached_tile(cache_key,size,layer)
         if cached is not None:
-            return cached,config["format"]
+            return cached, config, None
         if not tile_slots.acquire(timeout=15):
             raise TerrainError("tiles_busy", "Tile source busy; base imagery remains available", 503)
         try:
@@ -584,26 +586,55 @@ def create_app(root=ROOT):
                     raise TerrainError("invalid_tile", "Invalid upstream image", 502)
                 if not valid_tile(content,size,layer):
                     raise TerrainError("invalid_tile", "Truncated, repeated placeholder or invalid upstream tile; not cached", 502)
-                store_tile(cache_key,content)
-                return content, config["format"]
+                return content, config, cache_key
         except (URLError, TimeoutError, OSError) as exc:
             raise TerrainError("tile_unavailable", "NASA tile unavailable; local base imagery remains available", 503) from exc
         finally:
             tile_slots.release()
 
+    verified_tiles = OrderedDict()
+    verified_lock = Lock()
+
+    def tile_bytes(layer, z, y, x, failures):
+        key = (layer, z, y, x)
+        if key in failures:
+            raise failures[key]
+        with verified_lock:
+            if key in verified_tiles:
+                verified_tiles.move_to_end(key)
+                return verified_tiles[key]
+        try:
+            content, config, pending = raw_tile_bytes(*key)
+            if config.get("verify_registration") and z > 0:
+                parent, _, _ = display_tile(layer, z-1, y//2, x//2, True, failures)
+                if not matches_parent(content, parent, x, y):
+                    raise TerrainError("invalid_tile", "Imagery disagrees with its geographic ancestor", 502)
+        except TerrainError as error:
+            # A fallback can revisit the same failed ancestor along multiple paths.
+            # Keep negative results for this request only so the next can recover.
+            failures[key] = error
+            raise
+        if pending is not None:
+            store_tile(pending, content)
+        result = content, config["format"]
+        with verified_lock:
+            verified_tiles[key] = result
+            if len(verified_tiles) > 256:
+                verified_tiles.popitem(last=False)
+        return result
+
     @app.get("/api/atlas/tiles/{layer}/{z}/{y}/{x}")
     def atlas_tile(layer: Literal["hrsc","mola","themis-day","themis-night","viking-hd","ctx-global","ctx-jezero","hirise-jezero"],
                    z: int, y: int, x: int,fallback: bool=False):
-        content,media,level=display_tile(layer,z,y,x,fallback)
+        content,media,level=display_tile(layer,z,y,x,fallback,{})
         # Stored images must pass today's validation, not bypass it for a day
         # in a browser/proxy cache. Validated originals stay cached server-side.
         return Response(content,media_type=media,headers={"Cache-Control":"public, no-cache",
                         "X-Imagery-Source-LOD":str(level),"X-Imagery-Requested-LOD":str(z)})
 
-    @lru_cache(maxsize=512)
-    def display_tile(layer,z,y,x,fallback):
+    def display_tile(layer,z,y,x,fallback,failures):
         try:
-            content,media=tile_bytes(layer,z,y,x)
+            content,media=tile_bytes(layer,z,y,x,failures)
             return content,media,z
         except TerrainError as original:
             if not fallback or original.code not in ("invalid_tile","tile_unavailable","tiles_busy"):
@@ -612,7 +643,7 @@ def create_app(root=ROOT):
             for level in range(z-1,max(-1,z-4),-1):
                 scale=2**(z-level)
                 try:
-                    content,_=tile_bytes(layer,level,y//scale,x//scale)
+                    content,_=tile_bytes(layer,level,y//scale,x//scale,failures)
                     with Image.open(io.BytesIO(content)) as image:
                         width,height=image.width/scale,image.height/scale
                         sx,sy=(x%scale)*width,(y%scale)*height

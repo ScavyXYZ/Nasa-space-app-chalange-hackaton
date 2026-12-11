@@ -65,7 +65,8 @@ def main():
             entry["credit"]="NASA/JPL/MSSS/Caltech Murray Lab/Esri"
             entry.update(title="MRO CTX, Global Mosaic V01 (Caltech)",endpoint=service_base,
                          template=service_base+"/tile/{TileMatrix}/{TileRow}/{TileCol}",
-                         source="https://murray-lab.caltech.edu/CTX/",cache_namespace="ctx-global-v01")
+                         source="https://murray-lab.caltech.edu/CTX/",cache_namespace="ctx-global-v01",
+                         verify_registration=True)
             entry["note"]="Murray Lab V01 optical mosaic; not a numeric DEM. Semi-controlled image registration; absolute offsets may remain. Native service has 512px tiles; very high levels oversample the ~5m imagery."
         catalog.append(entry)
         print(key,len(matrices),lower,upper)

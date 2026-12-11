@@ -28,6 +28,25 @@ class AtlasTests(unittest.TestCase):
         # Ensure an antimeridian crossing doesn't accidentally intersect the entire planet.
         self.assertLess(len(wrapped),10)
 
+    def test_batched_geology_preserves_every_edge(self):
+        points = [(179 + i / 150, 5 + (i % 5) / 20) for i in range(150)]
+        points.extend([(180, 5), (-180, 5), (-179, 6)])
+        expected = {u["unit"] for a, b in zip(points, points[1:])
+                    for u in self.geology.along([a, b])}
+        self.assertTrue(expected)
+        self.assertEqual(expected, {u["unit"] for u in self.geology.along(points)})
+
+    def test_readiness_requires_native_terrain(self):
+        from unittest.mock import patch
+        from algorithms.terrain import TerrainError
+        with TestClient(create_app()) as client:
+            self.assertEqual(client.get("/api/ready").status_code, 200)
+            with patch("backend.main.Mola128Store.check_coverage",
+                       side_effect=TerrainError("missing", "Missing MOLA", 503)):
+                response = client.get("/api/ready")
+                self.assertEqual(response.status_code, 503)
+                self.assertFalse(response.json()["checks"]["mola128"])
+
     def test_multi_stop_metrics(self):
         points=[(-133.8,18.65),(-122,6),(-112.5,-7.5)]
         result=expedition(self.terrain,points,15,5,self.geology)

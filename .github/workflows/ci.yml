@@ -30,7 +30,7 @@ jobs:
           import urllib.request,time
           for attempt in range(60):
               try:
-                  urllib.request.urlopen("http://127.0.0.1:8001/api/health",timeout=2)
+                  urllib.request.urlopen("http://127.0.0.1:8001/api/ready",timeout=2)
                   break
               except OSError:
                   time.sleep(1)

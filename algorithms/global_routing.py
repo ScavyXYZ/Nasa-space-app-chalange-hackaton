@@ -3,7 +3,8 @@
 Longitude wraps; pole crossings reflect into the opposite longitude. Coarse
 search guides a native-grid corridor, widened on failure. This is explicitly
 approximate globally: the corridor does not guarantee global optimality.
-Each corridor is solved exactly with a balanced bidirectional metric potential.
+Default searches use a balanced bidirectional potential. Long native legs
+may request approximate weighted A* guidance.
 """
 import hashlib
 import json
@@ -13,7 +14,7 @@ from time import monotonic
 import numpy as np
 
 from .terrain import ROOT, TerrainError
-from .bidirectional import bidirectional_search
+from .bidirectional import bidirectional_search, weighted_search
 from .assessment import traversability_assessment
 
 RADIUS = 3396000.0  # MOLA product label; distinct from the local CTX sphere.
@@ -87,7 +88,7 @@ class GlobalTerrain:
         return r, c % cols
 
     def _search(self, start, goal, stride, limit, weight, deadline, allowed=None, uncertainty_weight=0.25,
-                avoid_craters=True):
+                avoid_craters=True, fast_guide=False):
         heights=self.elevation[::stride,::stride]
         rows,cols=heights.shape
         a,b=(start[0]//stride,start[1]//stride),(goal[0]//stride,goal[1]//stride)
@@ -116,7 +117,8 @@ class GlobalTerrain:
             unknown=(int(self.counts[cell[0]*stride,cell[1]*stride]==0)
                      +int(self.counts[other[0]*stride,other[1]*stride]==0))/2
             return math.hypot(length,rise)*(1+weight*(grade/45)**2+uncertainty_weight*unknown)
-        path,expanded,limited=bidirectional_search(a,b,neighbours,cost,
+        search = weighted_search if fast_guide else bidirectional_search
+        path,expanded,limited=search(a,b,neighbours,cost,
             lambda x,y:distance(coord(x),coord(y)),deadline=deadline)
         return [(r*stride,c*stride) for r,c in path],expanded,limited
 
@@ -129,7 +131,7 @@ class GlobalTerrain:
         return allowed
 
     def route(self, start, end, max_grade_deg=15, slope_weight=5, time_budget_s=12,
-              uncertainty_weight=0.25,avoid_craters=True):
+              uncertainty_weight=0.25,avoid_craters=True, fast_guide=False):
         if not 0 <= max_grade_deg <= 90 or not math.isfinite(slope_weight) or not 0 <= slope_weight <= 100:
             raise TerrainError("invalid_parameters", "Invalid slope parameters")
         if not math.isfinite(uncertainty_weight) or not 0<=uncertainty_weight<=10:
@@ -147,7 +149,7 @@ class GlobalTerrain:
                                       "Без локально перевіреного виїзду шлях через його борт не будується."}
         stride = max(1, self.rows//90) if self.rows % 90 == 0 else (8 if self.rows % 8 == 0 else 1)
         coarse, expanded, limited = self._search(a, b, stride, max_grade_deg, slope_weight, deadline,
-                                                 uncertainty_weight=uncertainty_weight,avoid_craters=avoid_craters)
+                                                 uncertainty_weight=uncertainty_weight,avoid_craters=avoid_craters,fast_guide=fast_guide)
         if limited:
             return {"status": "search_limit", "expanded_cells": expanded}
         path = coarse
@@ -158,13 +160,13 @@ class GlobalTerrain:
                     break
                 allowed = self._corridor(coarse+[a, b], min(max(width,stride*2), self.rows-1))
                 path, count, limited = self._search(a, b, 1, max_grade_deg, slope_weight, deadline, allowed,
-                                                   uncertainty_weight,avoid_craters)
+                                                   uncertainty_weight,avoid_craters,fast_guide)
                 expanded += count
                 if path or limited:
                     break
             if not path and not limited:
                 path, count, limited = self._search(a, b, 1, max_grade_deg, slope_weight, deadline,
-                                                    uncertainty_weight=uncertainty_weight,avoid_craters=avoid_craters)
+                                                    uncertainty_weight=uncertainty_weight,avoid_craters=avoid_craters,fast_guide=fast_guide)
                 expanded += count
         if not path:
             return {"status": "search_limit" if limited else "no_route", "expanded_cells": expanded}
@@ -183,7 +185,7 @@ class GlobalTerrain:
             assessment["terrain_constraints_checked"].append("catalogue_crater_footprint_exclusion")
             assessment["message"]="Каталожні контури кратерів обійдено. Між клітинками перевіряються перетини, а не лише висоти. Невідомі уступи, дрібні кратери та ґрунт потребують детальнішої перевірки."
         return {
-            "status": "ok", "dataset": "mola", "algorithm": "coarse-to-fine balanced bidirectional search",
+            "status": "ok", "dataset": "mola", "algorithm": "weighted A* guidance" if fast_guide else "coarse-to-fine balanced bidirectional search",
             "approximate": True, "expanded_cells": expanded, "elapsed_ms": round((monotonic()-began)*1000),
             "traversability":assessment,
             "hazard_policy":policy,
@@ -207,7 +209,7 @@ class GlobalTerrain:
             "profile": [{"distance_m": float(d), "elevation_m": h, "interpolated": bool(self.counts[cell] == 0)}
                         for d, h, cell in zip(cumulative, heights, path)],
             "warnings": ["Approximate global route, not a local traversability assessment.",
-                         "Search is exact in the selected corridor; coarse guidance does not guarantee global optimality.",
+                         "Weighted A* guidance is approximate." if fast_guide else "Search is exact in the selected corridor; coarse guidance does not guarantee global optimality.",
                          "Absolute elevation is not an obstacle; constraints apply to gradient, not altitude.",
                          "Optical imagery and coarse geology are context, not measured rock/soil traction or hazard masks.",
                          f"Native {self.step}-degree MOLA bins may contain official interpolation.",

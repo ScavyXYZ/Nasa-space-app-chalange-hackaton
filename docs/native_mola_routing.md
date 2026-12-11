@@ -47,7 +47,14 @@ possible. No slope, boulder or soil property is estimated from optical shading.
 
 ### Search and resource bounds
 
-The older coarse grid guides widening search corridors only. It does not
+The 16 ppd grid guides corridor selection. For legs shorter than 1,000 km,
+balanced bidirectional search tries widths of 2, 6 and 16 guide cells.
+For longer legs, weighted A* uses a heuristic multiplier of 1.35 for both
+guidance and native searches. It starts at width 16 to avoid exhausting
+narrow, disconnected strips. This trades optimality for speed. The slope,
+corner and crater checks apply at both distances.
+
+The guide supplies the search area. It does not
 contribute output edges or heights. Long routes use intermediate **open native
 cells** near that guide to bound computation; consecutive segments share the
 same cell. There are no straight-line stitching links or mixed-resolution
@@ -55,7 +62,8 @@ transitions. Search is approximate globally, not a global shortest-path proof.
 
 An exhausted budget, missing source tile, polar gap or disconnected checked
 corridor returns an explicit failure, never the old coarse route as a fallback.
-API wall-clock budget is 90 seconds for the expedition. Concurrent CPU work
+The expedition shares a 90-second search budget across legs. Geological
+queries and response serialization may add time. Concurrent CPU work
 can increase latency. The UI retains the user's camera and zoom on all results.
 
 Long-search waypoints must remain in the endpoint's catalogue component, so

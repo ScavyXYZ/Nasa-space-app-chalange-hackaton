@@ -5,8 +5,20 @@ import unittest
 from time import monotonic
 import numpy as np
 
-from algorithms.bidirectional import bidirectional_search
+from algorithms.bidirectional import bidirectional_search, weighted_search
 from algorithms.global_routing import GlobalTerrain, distance
+
+
+class WeightedSearchTests(unittest.TestCase):
+    def test_detour_and_deadline(self):
+        graph = {0: [1, 2], 1: [3], 2: [3], 3: []}
+        def cost(a, b):
+            return None if (a, b) == (1, 3) else 1
+        args = (0, 3, graph.get, cost, lambda a, b: abs(b-a)/2)
+        path, _, limited = weighted_search(*args)
+        self.assertEqual(path, [0, 2, 3])
+        self.assertFalse(limited)
+        self.assertEqual(weighted_search(*args, deadline=0), ([], 0, True))
 
 
 def dijkstra(start, goal, neighbours, cost):

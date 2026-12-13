@@ -4,6 +4,7 @@ import os
 import io
 import math
 from collections import OrderedDict
+from concurrent.futures import Future
 from functools import lru_cache
 from urllib.request import urlopen
 from urllib.error import URLError
@@ -17,6 +18,7 @@ import tempfile
 from typing import Annotated, Literal
 
 from fastapi import FastAPI, Query, Request
+from fastapi.encoders import jsonable_encoder
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
@@ -172,7 +174,8 @@ def create_app(root=ROOT):
     origins = ["http://localhost:5173","http://127.0.0.1:5173"]
     origins.extend(x.strip() for x in os.environ.get("CORS_ORIGINS","").split(",") if x.strip())
     app.add_middleware(CORSMiddleware, allow_origins=origins,
-                       allow_methods=["GET","POST"], allow_headers=["Content-Type"])
+                       allow_methods=["GET","POST"], allow_headers=["Content-Type"],
+                       expose_headers=["X-Imagery-Source-LOD","X-Imagery-Requested-LOD"])
 
     def grid(dataset):
         with load_lock:
@@ -267,8 +270,47 @@ def create_app(root=ROOT):
         return analyze_route(grid(payload.dataset), payload.coordinates,
                              sample_step_m=payload.sample_step_m, max_slope_deg=payload.max_slope_deg)
 
+    # The terrain grids and their caches have the lifetime of this app.
+    # Store immutable JSON rather than retaining profiles and geometry objects.
+    route_cache = OrderedDict()
+    route_lock = Lock()
+    route_bytes = 0
+    route_limit = 32 * 1024 * 1024
+
+    def cached_route(payload, compute):
+        nonlocal route_bytes
+        key = (type(payload), payload.model_dump_json())
+        with route_lock:
+            cached = route_cache.get(key)
+            if cached is not None:
+                expires, body = cached
+                if expires > monotonic():
+                    route_cache.move_to_end(key)
+                    return Response(body, media_type="application/json", headers={"X-Route-Cache": "HIT"})
+                route_bytes -= len(body)
+                del route_cache[key]
+        result = compute(payload)
+        if result.get("status") != "ok":
+            return result
+        response = JSONResponse(jsonable_encoder(result), headers={"X-Route-Cache": "MISS"})
+        body = response.body
+        if len(body) <= route_limit:
+            with route_lock:
+                old = route_cache.pop(key, None)
+                if old is not None:
+                    route_bytes -= len(old[1])
+                route_cache[key] = (monotonic() + 600, body)
+                route_bytes += len(body)
+                while route_bytes > route_limit or len(route_cache) > 64:
+                    _, (_, removed) = route_cache.popitem(last=False)
+                    route_bytes -= len(removed)
+        return response
+
     @app.post("/api/route")
     def route(payload: RouteRequest):
+        return cached_route(payload, compute_route)
+
+    def compute_route(payload):
         if not local_slots.acquire(blocking=False):
             raise TerrainError("server_busy","Зайняті локальні обчислення. Спробуйте за кілька секунд.",429)
         try:
@@ -367,6 +409,9 @@ def create_app(root=ROOT):
 
     @app.post("/api/global/route")
     def global_route(payload: GlobalRouteRequest):
+        return cached_route(payload, compute_global_route)
+
+    def compute_global_route(payload):
         if not global_slots.acquire(blocking=False):
             raise TerrainError("server_busy", "Обчислюються інші експедиції. Спробуйте за кілька секунд.", 429)
         try:
@@ -395,6 +440,9 @@ def create_app(root=ROOT):
 
     @app.post("/api/expedition")
     def plan_expedition(payload: ExpeditionRequest):
+        return cached_route(payload, compute_plan_expedition)
+
+    def compute_plan_expedition(payload):
         points = [(p.lon,p.lat) for p in [payload.start,*payload.stops,payload.end]]
         local = None
         if payload.resolution != "mola":
@@ -409,7 +457,7 @@ def create_app(root=ROOT):
                     if payload.resolution!="auto":
                         raise TerrainError("outside_coverage","Усі точки мають бути в межах обраної DEM.")
         if local is None:
-            return global_route(payload)
+            return compute_global_route(payload)
         if not global_slots.acquire(blocking=False):
             raise TerrainError("server_busy", "Сервер зайнятий. Спробуйте за кілька секунд.", 429)
         try:
@@ -594,6 +642,7 @@ def create_app(root=ROOT):
 
     verified_tiles = OrderedDict()
     verified_lock = Lock()
+    in_flight = {}
 
     def tile_bytes(layer, z, y, x, failures):
         key = (layer, z, y, x)
@@ -603,25 +652,39 @@ def create_app(root=ROOT):
             if key in verified_tiles:
                 verified_tiles.move_to_end(key)
                 return verified_tiles[key]
+            # Adjacent tiles often share the same chain of parents. Only one
+            # thread downloads each key. Dependencies always go to lower z.
+            pending = in_flight.get(key)
+            owner = pending is None
+            if owner:
+                pending = in_flight[key] = Future()
         try:
-            content, config, pending = raw_tile_bytes(*key)
+            if not owner:
+                return pending.result()
+            content, config, cache_key = raw_tile_bytes(*key)
             if config.get("verify_registration") and z > 0:
                 parent, _, _ = display_tile(layer, z-1, y//2, x//2, True, failures)
                 if not matches_parent(content, parent, x, y):
                     raise TerrainError("invalid_tile", "Imagery disagrees with its geographic ancestor", 502)
-        except TerrainError as error:
-            # A fallback can revisit the same failed ancestor along multiple paths.
-            # Keep negative results for this request only so the next can recover.
-            failures[key] = error
+            if cache_key is not None:
+                store_tile(cache_key, content)
+            result = content, ("image/jpeg" if content.startswith(b"\xff\xd8") else "image/png")
+            with verified_lock:
+                verified_tiles[key] = result
+                if len(verified_tiles) > 256:
+                    verified_tiles.popitem(last=False)
+            pending.set_result(result)
+            return result
+        except Exception as error:
+            if owner:
+                pending.set_exception(error)
+            if isinstance(error, TerrainError):
+                failures[key] = error
             raise
-        if pending is not None:
-            store_tile(pending, content)
-        result = content, config["format"]
-        with verified_lock:
-            verified_tiles[key] = result
-            if len(verified_tiles) > 256:
-                verified_tiles.popitem(last=False)
-        return result
+        finally:
+            if owner:
+                with verified_lock:
+                    in_flight.pop(key, None)
 
     @app.get("/api/atlas/tiles/{layer}/{z}/{y}/{x}")
     def atlas_tile(layer: Literal["hrsc","mola","themis-day","themis-night","viking-hd","ctx-global","ctx-jezero","hirise-jezero"],

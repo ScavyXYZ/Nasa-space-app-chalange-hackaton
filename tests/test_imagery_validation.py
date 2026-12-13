@@ -71,6 +71,44 @@ class TileValidationTests(unittest.TestCase):
                 compare.return_value = True
                 self.assertEqual(client.get("/api/atlas/tiles/ctx-global/12/0/0?fallback=true").status_code, 200)
 
+    def test_concurrent_requests_share_one_download_and_report_actual_format(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+        from time import sleep
+
+        stream = io.BytesIO()
+        Image.new("RGB", (256, 256), (70, 120, 180)).save(stream, format="JPEG")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            folder = root / "data/processed/atlas"
+            folder.mkdir(parents=True)
+            (folder / "tiles.json").write_text(json.dumps([{
+                "id": "ctx-global", "matrices": ["0"], "style": "default", "matrix_set": "default",
+                "template": "https://astro.arcgis.com/arcgis/rest/services/OnMars/CTX1/MapServer/tile/{TileMatrix}/{TileRow}/{TileCol}",
+                "format": "image/png"}]))
+
+            def upstream(url, timeout):
+                sleep(.1)
+                response = io.BytesIO(stream.getvalue())
+                response.headers = {"content-type": "image/jpeg"}
+                response.geturl = lambda: url
+                return response
+
+            barrier = Barrier(4)
+            def fetch(_):
+                barrier.wait(timeout=10)
+                return client.get("/api/atlas/tiles/ctx-global/0/0/1",
+                                  headers={"Origin": "http://127.0.0.1:5173"})
+
+            with patch.dict(os.environ, {"LOCALAPPDATA": directory}), patch("backend.main.urlopen", side_effect=upstream) as remote:
+                with TestClient(create_app(root)) as client, ThreadPoolExecutor(4) as pool:
+                    results = list(pool.map(fetch, range(4)))
+                self.assertEqual(remote.call_count, 1)
+                for result in results:
+                    self.assertEqual(result.content, stream.getvalue())
+                    self.assertEqual(result.headers["content-type"], "image/jpeg")
+                    self.assertIn("X-Imagery-Source-LOD", result.headers["access-control-expose-headers"])
+
     def test_complete_image_required_not_just_png_header(self):
         content=png()
         self.assertTrue(valid_tile(content,256))

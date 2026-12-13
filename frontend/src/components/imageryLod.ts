@@ -17,6 +17,11 @@ export function globeOpticalSource(sources:ImagerySource[],zoom:number,lon:numbe
   if(local&&zoom<=(local.max_useful_zoom??local.matrices.length-1))return local
   return opticalSource(sources,zoom,lon,lat)??local
 }
+// Leaflet and the globe use 256 px logical cells. CTX V01 supplies
+// twice that width, so its last useful matrix covers one more display level.
+export function displayLevel(source:ImagerySource){
+  return (source.max_useful_zoom??source.matrices.length-1)+Math.log2((source.native_tile_size??256)/256)
+}
 export function tileSpacing(zoom:number,latitude=0){
   return MARS_CIRCUMFERENCE*Math.cos(latitude*Math.PI/180)/(512*2**zoom)
 }

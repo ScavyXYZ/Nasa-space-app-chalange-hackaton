@@ -158,7 +158,7 @@
     "appearance": "grayscale",
     "note": "Murray Lab V01 optical mosaic; not a numeric DEM. Semi-controlled image registration; absolute offsets may remain. Native service has 512px tiles; very high levels oversample the ~5m imagery.",
     "native_tile_size": 512,
-    "max_useful_zoom": 13,
+    "max_useful_zoom": 12,
     "service_metadata": "https://astro.arcgis.com/arcgis/rest/services/OnMars/CTX1/MapServer?f=pjson",
     "credit": "NASA/JPL/MSSS/Caltech Murray Lab/Esri"
   },

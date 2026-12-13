@@ -60,7 +60,9 @@ def main():
             (raw/"ctx_global_service.json").write_text(json.dumps(service,indent=2),encoding="utf-8")
             entry["matrices"]=[str(lod["level"]) for lod in info["lods"]]
             entry["native_tile_size"]=512
-            entry["max_useful_zoom"]=13
+            # 512 px at L12 already gives ~5.09 m/px. L13 is advertised
+            # but rejects requests even where L12 has full coverage.
+            entry["max_useful_zoom"]=12
             entry["service_metadata"]=service_url
             entry["credit"]="NASA/JPL/MSSS/Caltech Murray Lab/Esri"
             entry.update(title="MRO CTX, Global Mosaic V01 (Caltech)",endpoint=service_base,

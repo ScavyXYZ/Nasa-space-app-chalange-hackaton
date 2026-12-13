@@ -33,7 +33,7 @@ def run(url):
         page.get_by_role("button",name="Показати схили 463 м та контури",exact=True).click()
         expect(notice).to_be_visible()
         page.wait_for_function("Array.from(document.querySelectorAll('.atlas-map img')).some(i=>i.src.includes('/api/hazards/native-slopes?')&&i.complete&&i.naturalWidth>0)")
-        page.wait_for_function("Array.from(document.querySelectorAll('.atlas-map img')).some(i=>i.src.includes('/ctx-global/6/')&&i.complete&&i.naturalWidth>0)",timeout=60000)
+        page.wait_for_function("Array.from(document.querySelectorAll('.atlas-map img')).some(i=>(i.dataset.tileUrl||i.src).includes('/ctx-global/6/')&&i.complete&&i.naturalWidth>0)",timeout=60000)
         output=Path(__file__).resolve().parents[1]/"artifacts/global"
         output.mkdir(parents=True,exist_ok=True)
         page.locator(".atlas-map-shell").screenshot(path=str(output/"crater-aware-start.png"))

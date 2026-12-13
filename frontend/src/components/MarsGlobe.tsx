@@ -4,6 +4,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { ArrowLeft, ArrowRight, ArrowsOut, Crosshair } from '@phosphor-icons/react'
 import { api, assetUrl } from '../api'
 import type { Position, GlobalRoute, AtlasCatalog } from '../types'
+import { displayLevel, opticalSource } from './imageryLod'
 import { globeImagery } from './globeImagery'
 import type { DetailStatus } from './globeImagery'
 import { strategicRoute } from './routeAssessment'
@@ -45,13 +46,52 @@ export default function MarsGlobe({onFallback,start,end,onPick,route,focus,geolo
     if(!host.current || !metadata)return
     const container=host.current
     let renderer:THREE.WebGLRenderer
-    try{renderer=new THREE.WebGLRenderer({antialias:true})}
+    try{renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'})}
     catch{setError('WebGL unavailable.');return}
+    let overviewLevel=-1,fullUnavailable=false
     let disposed=false,texture:THREE.Texture|null=null
     let geologicalTexture:THREE.Texture|null=null,geologicalLoading=false
     let imagery:ReturnType<typeof globeImagery>|null=null
-    function scheduleDetail(){imagery?.schedule()}
-    renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.outputColorSpace=THREE.SRGBColorSpace
+    function scheduleDetail(){
+      if(overviewLevel>0||fullUnavailable)imagery?.schedule()
+    }
+    const nativeRatio=Math.min(devicePixelRatio,2)
+    container.dataset.renderScale="1"
+    renderer.setPixelRatio(nativeRatio);renderer.outputColorSpace=THREE.SRGBColorSpace
+    // Sample consecutive frames during interaction only. Idle time must never
+    // be counted as a slow frame. Restore the native buffer on the last frame.
+    let drawFrame=0,settleTimer=0,lastDraw=0,slowFrames=0,scale=1
+    function resolution(value:number){
+      if(scale===value)return
+      scale=value
+      renderer.setPixelRatio(nativeRatio*scale)
+      container.dataset.renderScale=String(scale)
+    }
+    function moving(){
+      if(!settleTimer){lastDraw=0;slowFrames=0}
+      clearTimeout(settleTimer)
+      settleTimer=window.setTimeout(()=>{
+        settleTimer=0;resolution(1);render();scheduleDetail()
+      },200)
+    }
+    function draw(now:number){
+      drawFrame=0
+      if(disposed)return
+      if(settleTimer&&lastDraw){
+        const elapsed=now-lastDraw
+        slowFrames=elapsed>23?slowFrames+1:Math.max(0,slowFrames-1)
+        if(slowFrames>=3&&scale>.6){
+          resolution(scale===1 ? .8 : .6)
+          slowFrames=0;scheduleDetail()
+        }
+      }
+      lastDraw=now
+      renderer.render(scene,camera)
+      if(texture&&!container.dataset.ready){
+        container.dataset.ready='true'
+        setLoaded(true)
+      }
+    }
     renderer.toneMapping=THREE.ACESFilmicToneMapping
     renderer.domElement.setAttribute('aria-label','Mars globe')
     renderer.domElement.tabIndex=0;container.appendChild(renderer.domElement)
@@ -156,6 +196,10 @@ export default function MarsGlobe({onFallback,start,end,onPick,route,focus,geolo
       // Match rotation to the visible surface span instead (roughly 1:1 drag).
       controls.rotateSpeed=Math.min(1,Math.max(.0000001,
         (camera.position.length()-1)*Math.tan(camera.fov*Math.PI/360)/(Math.PI*camera.zoom)))
+      if(camera.zoom>1&&imageryState.current.remoteDetail){
+        const limit=maxZoom()
+        if(camera.zoom>limit){camera.zoom=limit;camera.updateProjectionMatrix()}
+      }
       const direction=camera.position.clone().normalize()
       camera.updateMatrixWorld()
       container.dataset.surfaceMode='imagery'
@@ -175,7 +219,7 @@ export default function MarsGlobe({onFallback,start,end,onPick,route,focus,geolo
         }
       })
       sun.position.copy(camera.position).add(new THREE.Vector3(-2,2,1))
-      renderer.render(scene,camera)
+      if(!drawFrame)drawFrame=requestAnimationFrame(draw)
     }
     function fly(progress:number){
       const g=surface.current.route?.route?.geometry
@@ -192,26 +236,65 @@ export default function MarsGlobe({onFallback,start,end,onPick,route,focus,geolo
       camera.zoom=1;camera.updateProjectionMatrix()
       controls.target.set(0,0,0);camera.position.copy(v.multiplyScalar(1.8));controls.update();render()
     }
+    function maxZoom(){
+      const state=imageryState.current
+      const direction=camera.position.clone().normalize()
+      const lon=Math.atan2(-direction.z,direction.x)*180/Math.PI
+      const lat=Math.asin(direction.y)*180/Math.PI
+      const source=state.remoteDetail&&state.catalog?opticalSource(state.catalog.tiles,18,lon,lat):null
+      const level=source?displayLevel(source):state.localMaxLevel??5
+      // Allow at most two CSS pixels per source pixel, including HiRISE in Jezero.
+      const span=2*(controls.minDistance-1)*Math.tan(camera.fov*Math.PI/360)
+      return Math.max(1,Math.min(8192,span*512*2**level/(Math.PI*Math.max(1,container.clientHeight))))
+    }
     function zoomBy(scale:number){
-      if(camera.zoom>1||camera.position.length()*scale<controls.minDistance){
-        const remaining=camera.position.length()*scale/controls.minDistance
-        if(camera.zoom===1)camera.position.setLength(controls.minDistance)
-        camera.zoom=Math.max(1,Math.min(8192,camera.zoom/(camera.zoom>1?scale:remaining)))
-        camera.updateProjectionMatrix()
-      }else camera.position.setLength(Math.min(controls.maxDistance,camera.position.length()*scale))
+      moving()
+      // Use a continuous distance across the orbit/perspective boundary.
+      // A reciprocal wheel or pinch gesture must undo the entire previous step.
+      const distance=camera.position.length()*scale/camera.zoom
+      camera.position.setLength(THREE.MathUtils.clamp(distance,controls.minDistance,controls.maxDistance))
+      // Switching off remote photos must not move an already zoomed camera.
+      const ceiling=imageryState.current.remoteDetail?maxZoom():Math.max(camera.zoom,maxZoom())
+      camera.zoom=THREE.MathUtils.clamp(controls.minDistance/distance,1,ceiling)
+      camera.updateProjectionMatrix()
       controls.update();render();scheduleDetail()
     }
-    imagery=globeImagery(material,camera,renderer,()=>imageryState.current,render,setDetail)
+    imagery=globeImagery(material,camera,renderer,()=>({...imageryState.current,overviewLevel}),render,setDetail)
     scheduleDetail()
     const changed=()=>{render();scheduleDetail()}
     controls.addEventListener('change',changed)
     const wheel=(e:WheelEvent)=>{e.preventDefault();zoomBy(Math.exp(Math.max(-150,Math.min(150,e.deltaY))*.002))}
     renderer.domElement.addEventListener('wheel',wheel,{passive:false})
+    function showOverview(t:THREE.Texture,level:number){
+      if(disposed||level<=overviewLevel){t.dispose();return}
+      const old=texture
+      overviewLevel=level
+      texture=t;t.colorSpace=THREE.SRGBColorSpace
+      t.anisotropy=Math.min(4,renderer.capabilities.getMaxAnisotropy())
+      material.map=t;material.needsUpdate=!old
+      container.dataset.overviewLevel=String(level)
+      setError('');render();scheduleDetail()
+      old?.dispose()
+    }
+    // Two tiny georeferenced hemispheres can draw before the full 4K mosaic.
+    const loader=new THREE.ImageLoader()
+    if(metadata.local_imagery)void Promise.all([0,1].map(x=>
+      loader.loadAsync(assetUrl('/api/globe/imagery/0/0/'+x))
+    )).then(images=>{
+      if(disposed||overviewLevel>=0)return
+      const canvas=document.createElement('canvas')
+      canvas.width=512;canvas.height=256
+      const ctx=canvas.getContext('2d')!
+      images.forEach((image,x)=>ctx.drawImage(image,x*256,0,256,256))
+      showOverview(new THREE.CanvasTexture(canvas),0)
+    }).catch(()=>{/* Full mosaic remains available without local preview tiles. */})
     new THREE.TextureLoader().load(assetUrl(metadata.url),t=>{
-      if(disposed){t.dispose();return}
-      texture=t;t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=Math.min(4,renderer.capabilities.getMaxAnisotropy())
-      material.map=t;material.needsUpdate=true;container.dataset.ready='true';setLoaded(true);updateSurface();scheduleDetail()
-    },undefined,()=>{if(!disposed)setError('Global mosaic unavailable.')})
+      showOverview(t,Math.log2(t.image.width/512))
+    },undefined,()=>{
+      fullUnavailable=true
+      if(!disposed&&!texture)setError('Global mosaic unavailable.')
+      if(!disposed&&texture)imagery?.schedule()
+    })
     let previousFraming:number|null=null
     const resize=()=>{
       if(disposed)return
@@ -222,7 +305,7 @@ export default function MarsGlobe({onFallback,start,end,onPick,route,focus,geolo
       const halfFov=Math.atan(Math.tan(camera.fov*Math.PI/360)*Math.min(1,camera.aspect))
       const framing=1.08/Math.sin(halfFov)
       controls.maxDistance=Math.max(5,framing*1.5)
-      camera.position.setLength(previousFraming?camera.position.length()*framing/previousFraming:framing)
+      if(camera.zoom===1)camera.position.setLength(previousFraming?camera.position.length()*framing/previousFraming:framing)
       previousFraming=framing
       if(viewer.current)viewer.current.framingDistance=framing
       camera.updateProjectionMatrix();controls.update();render();scheduleDetail()
@@ -238,6 +321,7 @@ export default function MarsGlobe({onFallback,start,end,onPick,route,focus,geolo
     }
     const move=(e:PointerEvent)=>{
       if(pointers.has(e.pointerId)){
+        moving()
         pointers.set(e.pointerId,[e.clientX,e.clientY])
         // Tiny rotations can be below OrbitControls' fixed change-event epsilon.
         // Draw after its pointer handler, without a permanent animation loop.
@@ -276,6 +360,7 @@ export default function MarsGlobe({onFallback,start,end,onPick,route,focus,geolo
     viewer.current={camera,controls,render,framingDistance:3.1,updateSurface,fly,zoomBy,detail:scheduleDetail};resize();updateSurface()
     return ()=>{
       disposed=true;viewer.current=null;delete container.dataset.ready
+      cancelAnimationFrame(drawFrame);clearTimeout(settleTimer)
       observer.disconnect();controls.removeEventListener('change',changed);controls.dispose();imagery?.dispose()
       cancelAnimationFrame(dragFrame)
       renderer.domElement.removeEventListener('wheel',wheel)
@@ -294,7 +379,7 @@ export default function MarsGlobe({onFallback,start,end,onPick,route,focus,geolo
   },[metadata])
   useEffect(()=>{viewer.current?.render()},[start,end])
   useEffect(()=>{viewer.current?.updateSurface();viewer.current?.detail()},[route,geology])
-  useEffect(()=>{viewer.current?.detail()},[catalog,remoteDetail])
+  useEffect(()=>{viewer.current?.render();viewer.current?.detail()},[catalog,remoteDetail])
   useEffect(()=>{if(flightProgress!==null)viewer.current?.fly(flightProgress)},[flightProgress,loaded])
   useEffect(()=>{
     const v=viewer.current;if(!v||!focus)return
@@ -320,7 +405,7 @@ export default function MarsGlobe({onFallback,start,end,onPick,route,focus,geolo
   }
   return <div className="globe-shell" ref={shell}>
     <div ref={host} className="globe-canvas" data-testid="mars-globe" data-detail-source={detail?.source} data-detail-source-id={detail?.sourceId} data-texture-source={detail?.displayedSource} data-detail-zoom={detail?.zoom} data-detail-ready={detail?.ready} data-detail-total={detail?.total} data-detail-fallback={detail?.fallback}/>
-    {detail&&<div className="globe-detail-status" role="status"><strong>{detail.source}</strong><span>LOD {detail.zoom} · {detail.spacing.toFixed(0)} m/px{detail.ready<detail.total?' · loading':''}</span></div>}
+    {detail&&<div className="globe-detail-status" role="status"><strong>{detail.source}</strong><span>LOD {detail.zoom} · {Number(detail.spacing.toFixed(2))} m/px{detail.offline?' · reduced detail':detail.ready<detail.total?' · loading':detail.limited?' · native limit':''}</span></div>}
     <div className="globe-title"><span className="live-dot" /> MARS / ATLAS <small>{detail?.displayedSource?.startsWith('hirise')?'HiRISE':detail?.displayedSource?.startsWith('ctx')?'CTX':'VIKING · MDIM 2.1'}</small></div>
     <div className="globe-controls">
       <button onClick={()=>rotate(-Math.PI/6)} aria-label="Rotate left"><ArrowLeft size={16}/></button>

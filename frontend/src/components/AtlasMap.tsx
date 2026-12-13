@@ -3,12 +3,70 @@ import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import type { AtlasCatalog, GlobalRoute, Position } from '../types'
 import { api, assetUrl } from '../api'
-import { insideSource, opticalSource, tileSpacing } from './imageryLod'
+import { displayLevel, insideSource, opticalSource, tileSpacing } from './imageryLod'
 import type { FeatureCollection } from 'geojson'
 import { strategicRoute } from './routeAssessment'
 import { craterRing } from './hazardGeometry'
 import { routeAnchors,splitLongitudeLine } from './routeAnchors'
 import { imageryTilePath } from './imageryTiles'
+
+// A parent is a temporary preview. Leaflet normally treats a successful
+// fallback response as final, even after the native source comes back.
+class OpticalLayer extends L.TileLayer {
+  private readonly jobs=new WeakMap<HTMLImageElement,AbortController>()
+
+  constructor(template:string,options:L.TileLayerOptions){
+    super(template,options)
+    this.on('tileunload tileabort',event=>{
+      const {tile}=event as L.TileEvent
+      this.jobs.get(tile as HTMLImageElement)?.abort()
+    })
+  }
+
+  protected createTile(coords:L.Coords,done:L.DoneCallback){
+    const tile=document.createElement('img')
+    const controller=new AbortController(),signal=controller.signal
+    this.jobs.set(tile,controller)
+    const url=this.getTileUrl(coords)
+    tile.alt=''
+    tile.dataset.tileUrl=url
+    // Leaflet replaces src with a blank pixel before emitting tileunload.
+    let objectUrl=''
+    signal.addEventListener('abort',()=>{if(objectUrl)URL.revokeObjectURL(objectUrl)},{once:true})
+    let loaded=false
+    const request=async(attempt:number)=>{
+      if(signal.aborted)return
+      try{
+        const response=await fetch(attempt===0?url+'&fallback=true':url,{
+          signal:AbortSignal.any([signal,AbortSignal.timeout(20000)]),cache:'no-cache'})
+        if(!response.ok)throw Error('Tile unavailable')
+        const level=Number(response.headers.get('X-Imagery-Source-LOD')??coords.z)
+        const src=URL.createObjectURL(await response.blob())
+        try{
+          const decoded=new Image()
+          decoded.src=src
+          await decoded.decode()
+          if(signal.aborted){URL.revokeObjectURL(src);return}
+          if(objectUrl)URL.revokeObjectURL(objectUrl)
+          objectUrl=src
+          tile.src=src
+          tile.dataset.sourceLod=String(level)
+          if(!loaded){loaded=true;done(undefined,tile)}
+          if(level===coords.z)return
+        }catch(error){URL.revokeObjectURL(src);throw error}
+      }catch{if(signal.aborted)return}
+      const delay=[1500,5000,15000][attempt]
+      if(delay===undefined){
+        if(!loaded)done(Error('Tile unavailable'),tile)
+        return
+      }
+      const timer=window.setTimeout(()=>void request(attempt+1),delay)
+      signal.addEventListener('abort',()=>clearTimeout(timer),{once:true})
+    }
+    void request(0)
+    return tile
+  }
+}
 
 type Props={catalog:AtlasCatalog|null;layer:string;geology:boolean;start:Position|null;end:Position|null;stops:Position[];route:GlobalRoute|null;focus:Position|null;onPick:(p:Position)=>void;onLocal:()=>void}
 export default function AtlasMap(props:Props){
@@ -77,7 +135,7 @@ export default function AtlasMap(props:Props){
       :[chosen]
     configs.forEach((config,i)=>{
       if(!config)return
-      const tiles=L.tileLayer(assetUrl(imageryTilePath(`${config.id}/{z}/{y}/{x}`,true)),{
+      const tiles=new OpticalLayer(assetUrl(imageryTilePath(`${config.id}/{z}/{y}/{x}`)),{
         maxNativeZoom:config.max_useful_zoom??config.matrices.length-1,maxZoom:18,tileSize:256,noWrap:true,
         bounds:config.bounds?[[config.bounds[1],config.bounds[0]],[config.bounds[3],config.bounds[2]]]:[[-90,-180],[90,180]],
         zIndex:i===0?2:3+i,keepBuffer:3,updateWhenIdle:false,updateInterval:100,
@@ -86,9 +144,11 @@ export default function AtlasMap(props:Props){
     })
   },[props.catalog,props.layer,sourceId,context,local,previewEnabled])
   useEffect(()=>{
-    const max=props.layer==='auto'?(local?18:14):chosen?(chosen.max_useful_zoom??chosen.matrices.length-1)+1:4
-    map.current?.setMaxZoom(max)
-  },[props.layer,local,sourceId])
+    // Check the finest layer at this position even when the current view
+    // is still Viking. This keeps the CTX → HiRISE transition reachable.
+    const best=props.layer==='auto'?opticalSource(props.catalog?.tiles??[],18,centre.lon,centre.lat):chosen
+    if(props.catalog)map.current?.setMaxZoom(best?displayLevel(best):5)
+  },[props.layer,props.catalog,chosen,centre])
   const vectorGeology=zoom>=7
   useEffect(()=>{
     if(!props.geology||!vectorGeology||geologicalFeatures)return
@@ -171,6 +231,6 @@ export default function AtlasMap(props:Props){
   return <div className="atlas-map-shell">
     <div ref={host} className="atlas-map" data-testid="atlas-map" data-source={sourceId??'viking'} data-zoom={zoom} data-view-lon={centre.lon} data-view-lat={centre.lat}/>
     <div className="atlas-map-actions"><button onClick={()=>map.current?.stop().setView([0,0],1,{animate:false})}>Whole planet</button><button onClick={()=>map.current?.stop().setView([18.4447,77.4508],10,{animate:false})}>Jezero</button><button onClick={props.onLocal}>CTX / HiRISE tools</button></div>
-    <div className="atlas-map-status" role="status">{chosen?.title??'Viking'} · zoom {zoom}{chosen?` · ${tileSpacing(Math.min(zoom,chosen.matrices.length-1),centre.lat).toFixed(1)} m/px`:''}</div>
+    <div className="atlas-map-status" role="status">{chosen?.title??'Viking'} · zoom {zoom}{chosen?` · ${tileSpacing(Math.min(zoom,displayLevel(chosen)),centre.lat).toFixed(1)} m/px`:''}</div>
   </div>
 }

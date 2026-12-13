@@ -47,6 +47,8 @@ jobs:
           python tests/smoke_partial_atlas_coordinates.py --url http://127.0.0.1:8001
           python tests/smoke_tile_cache_revalidation.py
           python tests/smoke_preview_latency.py --url http://127.0.0.1:8001
+          python tests/smoke_progressive_globe.py --url http://127.0.0.1:8001
+          python tests/smoke_zoom_recovery.py --url http://127.0.0.1:8001
           python tests/smoke_tile_retention.py --url http://127.0.0.1:8001
       - uses: actions/upload-artifact@v4
         if: always()

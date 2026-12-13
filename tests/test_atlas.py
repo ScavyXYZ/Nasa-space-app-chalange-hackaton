@@ -136,6 +136,8 @@ class AtlasTests(unittest.TestCase):
                 catalog=client.get("/api/atlas").json()
                 source=next(s for s in catalog["tiles"] if s["id"]=="ctx-global")
                 self.assertEqual(source["native_tile_size"],512)
+                self.assertEqual(source["max_useful_zoom"],12)
+                self.assertEqual(source["native_tile_size"] * 2**source["max_useful_zoom"], 2**21)
                 self.assertEqual(len(source["matrices"]),18)
         finally:
             grid.close()
